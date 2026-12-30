@@ -9,7 +9,7 @@ import { supabase } from './lib/supabase';
 import { fetchAll, loadCache, loadWorkspaces, saveCache, saveWorkspaces } from './lib/api';
 import { idbKV, purgeLegacyShared } from './lib/kv';
 import { Outbox, type Mutation } from './lib/outbox';
-import { overlay } from './lib/overlay';
+import { cacheApplied, overlay } from './lib/overlay';
 import { createSyncEngine, webLocksExclusive } from './lib/sync';
 import { supabaseTransport } from './lib/transport';
 import { ENTITIES, emptyData, type Data, type Entity, type Workspace } from './lib/types';
@@ -54,24 +54,34 @@ function Home({ session }: { session: Session }) {
   const [tab, setTab] = useState<'goals' | 'tasks' | 'agenda' | 'mail' | 'gai'>('goals');
   const [loaded, setLoaded] = useState('');
   const [data, setData] = useState<Data>(emptyData());
-  const [muts, setMuts] = useState<Mutation[]>([]);
+  const [allMuts, setMuts] = useState<Mutation[]>([]);
   const [online, setOnline] = useState(navigator.onLine);
   const [note, setNote] = useState('');
   const wsRef = useRef(''); wsRef.current = ws;
   const seq = useRef(0);
+  const localSeq = useRef(0);
+  const exclusive = useMemo(() => webLocksExclusive(`lifeos-sync-${uid}`),[uid]);
+  const current = useRef(true);
+  useEffect(() => {
+    current.current = true;
+    return () => { current.current = false; ++seq.current; };
+  }, []);
 
   const showLocal = useCallback(async (w: string, my?: number) => {
+    if (!current.current || wsRef.current !== w) return false;
+    const read = ++localSeq.current;
     const [cache, m] = await Promise.all([loadCache(kv, w), outbox.list()]);
-    if (wsRef.current !== w || (my !== undefined && my !== seq.current)) return false;
+    if (!current.current || read !== localSeq.current || wsRef.current !== w || (my !== undefined && my !== seq.current)) return false;
     const next = emptyData();
     for (const e of ENTITIES) (next as any)[e] = overlay(cache[e] as any[], m, w, e);
     setMuts(m); setData(next); setLoaded(w); return true;
   }, [kv, outbox]);
 
   const engine = useMemo(() => createSyncEngine({
-    outbox, transport: supabaseTransport(supabase), runExclusive: webLocksExclusive(`lifeos-sync-${uid}`),
+    outbox, transport: supabaseTransport(supabase), runExclusive: exclusive,
+    onApplied: (m,version) => cacheApplied(kv,m,version),
     onChange: () => { if (wsRef.current) void showLocal(wsRef.current); },
-  }), [outbox, uid, showLocal]);
+  }), [outbox, exclusive, kv, showLocal]);
 
   const refresh = useCallback(async (w: string) => {
     if (!w) return;
@@ -79,25 +89,35 @@ function Home({ session }: { session: Session }) {
     if (!(await showLocal(w, my)) || !navigator.onLine) return;
     const s = await engine.flush();
     if (my !== seq.current) return;
-    if (s.stopped === 'auth') setNote('Session problem — sign in again to sync. Your changes are kept on this device.');
-    else if (s.conflicts) setNote('Some changes conflict with newer edits. Review them below.');
-    else setNote('');
+    if (s.stopped === 'auth') {
+      setNote('Session problem — sign in again to sync. Your changes are kept on this device.');
+      return;
+    }
+    setNote('');
     try {
       let server: Data, g: number, tries = 0;
       do { g = engine.generation; server = await fetchAll(supabase, w); } while ((engine.generation !== g || engine.busy) && ++tries < 3); // outbox changed mid-fetch => fetch again
-      if (my !== seq.current) return;
-      await saveCache(kv, w, server);
+      await exclusive(async () => {
+        if (!current.current || my !== seq.current || engine.generation !== g || engine.busy) return;
+        await saveCache(kv, w, server);
+      });
       await showLocal(w, my);
     } catch { /* keep the cached view */ }
-  }, [engine, kv, showLocal]);
+  }, [engine, kv, showLocal, exclusive]);
 
   useEffect(() => {
     (async () => {
       const cached = await loadWorkspaces(kv);
+      if (!current.current) return;
       if (cached.length) { setWorkspaces(cached); setWs(w => w || cached[0].id); }
       if (!navigator.onLine) return;
       const { data: list } = await supabase.rpc('ensure_default_workspaces');
-      if (list) { await saveWorkspaces(kv, list as Workspace[]); setWorkspaces(list as Workspace[]); setWs(w => w || (list as Workspace[])[0]?.id || ''); }
+      if (list && current.current) {
+        const allowed = list as Workspace[];
+        await saveWorkspaces(kv, allowed);
+        setWorkspaces(allowed);
+        setWs(w => allowed.some(item => item.id === w) ? w : allowed[0]?.id ?? '');
+      }
     })();
   }, [kv]);
   useEffect(() => { void refresh(ws); }, [ws, refresh]);
@@ -123,16 +143,26 @@ function Home({ session }: { session: Session }) {
         : `${unsynced} change(s) have not synced yet. They stay on this device and sync next time you sign in as ${session.user.email}. Sign out?`);
       if (!ok) return;
     }
-    if (wipe) await kv.wipe();
-    await supabase.auth.signOut();
+    if (wipe) {
+      current.current = false;
+      ++seq.current;
+      await exclusive(() => kv.wipe());
+    }
+    const { error } = await supabase.auth.signOut();
+    if (error) {
+      current.current = true;
+      if (wipe) { setData(emptyData()); setLoaded(''); setMuts([]); setWs(''); setWorkspaces([]); }
+      setNote('Sign-out failed. Reconnect and retry before leaving this device.');
+    }
   }
 
   const workspace = workspaces.find(w => w.id === ws);
+  const muts = allMuts.filter(m => m.workspaceId === ws && m.userId === uid);
   const pending = muts.filter(m => m.status === 'pending').length;
   const conflictRefs = [...new Map(muts.filter(m => m.status === 'conflict').map(m => [`${m.entity}:${m.entityId}`, m])).values()];
   const rejected = muts.filter(m => m.status === 'rejected');
   const label = (entity: Entity, id: string) =>
-    (data[entity] as { id: string; title: string }[]).find(r => r.id === id)?.title
+    (data[entity] as { id: string; workspace_id: string; title: string }[]).find(r => r.workspace_id === ws && r.id === id)?.title
     ?? (muts.find(m => m.entity === entity && m.entityId === id && m.payload.title)?.payload.title as string | undefined)
     ?? muts.find(m => m.entity === entity && m.entityId === id)?.serverState?.title ?? `a ${entity.slice(0, -1)}`;
   const mine = (m: Mutation) => m.kind === 'delete' ? 'delete it' : `set ${Object.entries(m.payload).map(([k, v]) => `${k} = ${JSON.stringify(v)}`).join(', ')}`;

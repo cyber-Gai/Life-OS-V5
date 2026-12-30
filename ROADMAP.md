@@ -33,7 +33,7 @@ The stage 2 input shares migrations 0001 through 0003 with main. This branch kee
 - 0007_habits_calendar adds workspace-scoped habits, daily logs and events plus typed retry comparison. Stage both schema updates before building with VITE_AGENDA=true. The default build leaves Agenda off and fetches only the original four entity types.
 - Agenda supports daily, weekday and weekend habits, streaks, one-off and repeating timed events, daily overlap warnings and local JSON export of the selected workspace. Export includes device-visible pending work and excludes Gai notes, history and credentials. It is an unencrypted snapshot, not an import or recovery mechanism. Repeats created here continue until the series is removed. No Google Calendar connection.
 
-Local gates passed with 237 tests and a Chromium fixture smoke test. To reproduce with Node 22, Python Playwright and Chromium:
+Local gates passed with 239 tests and a Chromium fixture smoke test. To reproduce with Node 22, Python Playwright and Chromium:
 
     npm ci
     VITE_SUPABASE_URL=https://fixture.invalid VITE_SUPABASE_ANON_KEY=fixture npm run verify

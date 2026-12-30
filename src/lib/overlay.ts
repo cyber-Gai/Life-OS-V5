@@ -1,3 +1,4 @@
+import type { KV } from './kv';
 import type { Mutation } from './outbox';
 import type { Entity } from './types';
 
@@ -22,4 +23,13 @@ export function overlay<T extends { id: string; version: number }>(server: T[], 
     else out = out.filter(r => r.id !== m.entityId);
   }
   return out;
+}
+
+export async function cacheApplied(kv:KV, m:Mutation, version?:number) {
+  const key = `data:${m.workspaceId}:${m.entity}`;
+  const rows = await kv.get<{id:string;version:number}[]>(key) ?? [];
+  const existing = rows.find(row => row.id === m.entityId);
+  if (existing && version != null && existing.version > version) return;
+  const next = overlay(rows,[m],m.workspaceId,m.entity);
+  await kv.set(key,next.map(row => row.id === m.entityId && version != null ? {...row,version} : row));
 }

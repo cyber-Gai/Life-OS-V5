@@ -80,6 +80,12 @@ with sync_playwright() as pw:
             return route.fulfill(json=[dict(id='one', name='First'), dict(id='two', name='Second')])
         if route.request.method == 'GET':
             return route.fulfill(json=[])
+        if url.endswith('/rpc/apply_mutation'):
+            title = route.request.post_data_json['p_payload'].get('title')
+            if title == 'Acknowledged fixture':
+                return route.fulfill(json=dict(status='applied',version=1))
+            if title == 'Rejected fixture':
+                return route.fulfill(json=dict(status='rejected',reason='First workspace only'))
         writes.append(route.request.post_data_json)
         route.abort()
 
@@ -93,6 +99,18 @@ with sync_playwright() as pw:
     def ask(message):
         page.get_by_label('Message Gai').fill(message)
         click('Ask')
+    click('✅ Tasks')
+    for title in ['Acknowledged fixture','Rejected fixture']:
+        page.get_by_placeholder('Add a task').fill(title)
+        click('Add')
+    expect(page.get_by_text('First workspace only',exact=False)).to_be_visible()
+    expect(page.get_by_text('Acknowledged fixture',exact=True)).to_be_visible()
+    page.locator('main > div > select').first.select_option('two')
+    expect(page.get_by_text('First workspace only',exact=False)).to_have_count(0)
+    expect(page.get_by_text('Acknowledged fixture',exact=True)).to_have_count(0)
+    page.locator('main > div > select').first.select_option('one')
+    expect(page.get_by_text('First workspace only',exact=False)).to_be_visible()
+    click('Discard')
     click('Gai')
     ask('summary')
     expect(page.get_by_text('Request history (0)')).to_be_visible()

@@ -27,7 +27,7 @@ export function webLocksExclusive(name: string): Exclusive {
 
 const ref = (m: { entity: string; entityId: string }) => `${m.entity}:${m.entityId}`;
 
-export function createSyncEngine(opts: { outbox: Outbox; transport: Transport; runExclusive?: Exclusive; onChange?: () => void }) {
+export function createSyncEngine(opts: { outbox: Outbox; transport: Transport; runExclusive?: Exclusive; onApplied?: (m: Mutation, version?: number) => Promise<void>; onChange?: () => void }) {
   const { outbox, transport, onChange } = opts;
   const exclusive = opts.runExclusive ?? localMutex();
   let running: Promise<SyncSummary> | null = null;
@@ -56,6 +56,10 @@ export function createSyncEngine(opts: { outbox: Outbox; transport: Transport; r
           r = { status: 'rejected', reason: e instanceof Error ? e.message : String(e) }; // unexpected error must not wedge the queue
         }
         if (r.status === 'applied') {
+          // Persist the acknowledged change before removing its optimistic overlay.
+          // A failed cache write leaves the original idempotency key available for retry.
+          try { await opts.onApplied?.(m, r.version); }
+          catch { s.stopped = 'server'; break; }
           await outbox.remove(m.key); s.applied++;
           if (r.version != null) // chain: later edits of the same task are based on the version this one just produced
             for (let j = i + 1; j < queue.length; j++)
