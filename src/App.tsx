@@ -1,3 +1,4 @@
+import { GoogleCalendar } from './GoogleCalendar';
 import { Mail } from './Mail';
 import { Agenda } from './Agenda';
 import { agendaEnabled } from './lib/types';
@@ -174,6 +175,8 @@ function Home({ session }: { session: Session }) {
         </div>)}
       </section>}
 
+      {import.meta.env.VITE_CALENDAR_ENABLED === 'true' && workspace && (tab === 'agenda' || tab === 'gai') &&
+        <GoogleCalendar key={'calendar-'+ws} workspace={ws} />}
       {tab === 'mail' && workspace && <Mail key={ws} workspace={ws} />}
       {tab === 'gai' && workspace && <Gai key={ws} workspace={workspace} data={data} kv={kv} create={act.create} />}
       {tab === 'agenda' && agendaEnabled && workspace && loaded === ws &&

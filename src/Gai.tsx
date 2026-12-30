@@ -1,3 +1,4 @@
+import { WebSearch } from './WebSearch';
 import { Memory } from './Memory';
 import { Planner, TaskPreview } from './Planner';
 import { useEffect, useState, useRef } from 'react';
@@ -134,6 +135,7 @@ export function Gai({ workspace, data, create, kv }: {
       </div>}
     </div>
     <Planner data={data} workspace={workspace.id} />
+    {import.meta.env.VITE_SEARCH_ENABLED === "true" && <WebSearch workspace={workspace.id} />}
     <p>Save up to 20 exchanges per workspace, including canceled previews. Reuse copies a request for editing.</p>
     {warning && <p role="alert">{warning}</p>}
     <details>

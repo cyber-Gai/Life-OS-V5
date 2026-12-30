@@ -1,32 +1,9 @@
+import { authorize } from './lib/popup';
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from './lib/supabase';
 
 type Result = {subject:string; from:string; selection:string};
 type Access = {handle:string; until:number};
-
-function authorize(popup:Window, url:URL, signal:AbortSignal) {
-  return new Promise<string>((resolve,reject) => {
-    const finish = (code?:string) => {
-      window.removeEventListener('message',receive);
-      signal.removeEventListener('abort',cancel);
-      clearInterval(timer);
-      popup.close();
-      if (code) resolve(code);
-      else reject(Error());
-    };
-    const cancel = () => finish();
-    const receive = (e:MessageEvent) => {
-      if (e.origin !== location.origin || e.source !== popup || e.data?.type !== 'life-mail') return;
-      if (e.data.state !== url.searchParams.get('state')) return cancel();
-      finish(e.data.code);
-    };
-    const deadline = Date.now()+300000;
-    const timer = setInterval(() => { if (popup.closed || Date.now()>deadline) cancel(); },500);
-    window.addEventListener('message',receive);
-    signal.addEventListener('abort',cancel);
-    popup.location.href = url.href;
-  });
-}
 
 export function Mail({workspace}:{workspace:string}) {
   const [access,setAccess] = useState<Access>();
@@ -76,7 +53,7 @@ export function Mail({workspace}:{workspace:string}) {
           const target = new URL(url);
           const state = target.searchParams.get('state');
           if (!state || target.origin !== 'https://accounts.google.com' || target.pathname !== '/o/oauth2/v2/auth') throw Error();
-          const code = await authorize(popup,target,signal);
+          const code = await authorize(popup,target,signal,'mail');
           setAccess(await invoke({action:'finish',code,state,proof}));
         } finally { popup.close(); }
       } else if (access) {

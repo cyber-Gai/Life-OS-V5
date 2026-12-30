@@ -33,7 +33,7 @@ The stage 2 input shares migrations 0001 through 0003 with main. This branch kee
 - 0007_habits_calendar adds workspace-scoped habits, daily logs and events plus typed retry comparison. Stage both schema updates before building with VITE_AGENDA=true. The default build leaves Agenda off and fetches only the original four entity types.
 - Agenda supports daily, weekday and weekend habits, streaks, one-off and repeating timed events, daily overlap warnings and local JSON export of the selected workspace. Export includes device-visible pending work and excludes Gai notes, history and credentials. It is an unencrypted snapshot, not an import or recovery mechanism. Repeats created here continue until the series is removed. No Google Calendar connection.
 
-Local gates passed with 227 tests and a Chromium fixture smoke test. To reproduce with Node 22, Python Playwright and Chromium:
+Local gates passed with 237 tests and a Chromium fixture smoke test. To reproduce with Node 22, Python Playwright and Chromium:
 
     npm ci
     VITE_SUPABASE_URL=https://fixture.invalid VITE_SUPABASE_ANON_KEY=fixture npm run verify
@@ -47,7 +47,9 @@ For the second browser check build with VITE_GAI_ENABLED=true VITE_GAI_MEMORY=tr
 
 See [MAIL.md](MAIL.md) for the separate consent flow, setup, temporary session limits and mocked tests. Gmail is off by default. No stored mailbox data or automatic model sharing.
 
-Next connectors in order are a provider-neutral web search interface with explicit query review, per-user cost caps and untrusted result handling, then Google Calendar events read-only with its own incremental consent, scoped calendar selection and revocation. No sending, event writes or automatic synchronization are enabled.
+## Google Calendar and web search candidates
+
+Calendar offers an explicit day preview of one owned calendar from Gai or Agenda. Search uses a separate visible query and the existing budget ledger. Both default off and have only been tested with simulated providers. See [the staging checklist](STAGING.md) for settings, acceptance and rollback.
 
 Separate local PostgreSQL 19 beta test using 20 pooled connections and migration 0004 with fixture ownership tables: ten identical requests reserved once. Twenty unique simultaneous requests then consumed only the four remaining slots.
 

@@ -11,14 +11,40 @@ with sync_playwright() as pw:
     prompts = []
     notes = {}
     mail = []
+    calendar = []
+    searches = []
 
     def handle(route):
         url = route.request.url
         if url.startswith('http://127.0.0.1:4174/'):
             return route.continue_()
         if url.startswith('https://accounts.google.com/o/oauth2/v2/auth?'):
+            if 'state=calendar' in url:
+                return route.fulfill(status=302,headers={'location':'http://127.0.0.1:4174/calendar-return.html?state=calendar&code=fixture'})
             target = 'error=access_denied' if len(mail)==1 else 'code=fixture'
             return route.fulfill(status=302,headers={'location':'http://127.0.0.1:4174/mail-return.html?state=test&'+target})
+        if url.endswith('/functions/v1/search'):
+            item = route.request.post_data_json
+            assert set(item)=={'query','workspace','rid'}
+            searches.append(item['query'])
+            return route.fulfill(json={'results':[dict(title='Fixture link',url='https://source.invalid/',snippet='<img> Source')]})
+        if url.endswith('/functions/v1/calendar'):
+            item = route.request.post_data_json
+            calendar.append(item['action'])
+            if item['action'] == 'begin':
+                return route.fulfill(json=dict(url='https://accounts.google.com/o/oauth2/v2/auth?state=calendar',proof='calendar-proof'))
+            if item['action'] == 'finish':
+                assert item['proof']=='calendar-proof'
+                return route.fulfill(json=dict(handle='calendar-only',until=page.evaluate('Date.now()+600000'),
+                    calendars=[dict(name='Fixture calendar',selection='choice')]))
+            assert item['handle']=='calendar-only'
+            if item['action'] == 'events':
+                assert item['selection']=='choice'
+                return route.fulfill(json=dict(events=[
+                    dict(title='<img> Day off',start='2026-04-05',end='2026-04-06',allDay=True),
+                    dict(title='Ended yesterday',start='2026-04-04',end='2026-04-05',allDay=True),
+                    dict(title='Fixture meeting',start=item['start'],end=item['end'],allDay=False)]))
+            return route.fulfill(json={})
         if url.endswith('/functions/v1/mail'):
             item = route.request.post_data_json
             mail.append(item['action'])
@@ -174,6 +200,41 @@ with sync_playwright() as pw:
         expect(page.get_by_text('Agenda · First')).to_be_visible()
         expect(page.get_by_text('Walk')).to_have_count(0)
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    if os.getenv('TEST_CALENDAR'):
+        count = len(prompts),len(writes)
+        click('Gai')
+        click('Google Calendar · Read only')
+        click('Connect Calendar')
+        page.get_by_label('Owned calendar').select_option(label='Fixture calendar')
+        page.get_by_label('Calendar preview day').fill('2026-04-05')
+        assert calendar==['begin','finish']
+        click('Preview day')
+        expect(page.get_by_text('<img> Day off')).to_be_visible()
+        expect(page.get_by_text('Ended yesterday')).to_have_count(0)
+        expect(page.get_by_text('Fixture meeting')).to_be_visible()
+        click('Agenda')
+        expect(page.get_by_text('Fixture meeting')).to_be_visible()
+        click('Disconnect Calendar')
+        expect(page.get_by_text('Calendar access revoked.')).to_be_visible()
+        expect(page.get_by_text('Fixture meeting')).to_have_count(0)
+        assert calendar==['begin','finish','events','disconnect'] and not mail
+        assert count==(len(prompts),len(writes))
+    if os.getenv('TEST_SEARCH'):
+        click('Gai')
+        click('Web search')
+        count = len(prompts),len(mail),len(calendar)
+        page.get_by_label('Web query').fill('sample search')
+        assert not searches
+        click('Search web')
+        expect(page.get_by_text('<img> Source')).to_be_visible()
+        expect(page.get_by_role('link',name='Fixture link')).to_have_attribute('href','https://source.invalid/')
+        assert searches==['sample search']
+        assert count==(len(prompts),len(mail),len(calendar))
+        assert page.locator('article img').count()==0
+    else:
+        click('Gai')
+        expect(page.get_by_text('Web search',exact=True)).to_have_count(0)
+        expect(page.get_by_text('Google Calendar · Read only')).to_have_count(0)
     if os.getenv('TEST_MAIL'):
         count = len(prompts)
         click('Gmail')
@@ -203,5 +264,8 @@ with sync_playwright() as pw:
     pwa.goto('http://127.0.0.1:4174/mail-return.html?code=fictional&state=test')
     expect(pwa.get_by_text('Return to Life OS.',exact=False)).to_be_visible()
     assert pwa.url.endswith('/mail-return.html')
+    pwa.goto('http://127.0.0.1:4174/calendar-return.html?code=fictional&state=test')
+    expect(pwa.get_by_text('Return to Life OS.',exact=False)).to_be_visible()
+    assert pwa.url.endswith('/calendar-return.html')
     print('Fixture smoke passed')
     browser.close()
