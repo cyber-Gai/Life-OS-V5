@@ -14,7 +14,7 @@ let wsA: string, wsB: string;
 
 // Emulates what Supabase provides: roles, auth.uid(), and its permissive default grants (so our REVOKEs are actually tested).
 const prelude = `
-  create role anon nologin; create role authenticated nologin;
+  create role service_role nologin; create role anon nologin; create role authenticated nologin;
   create schema auth; create table auth.users (id uuid primary key);
   create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
   grant usage on schema auth, public to anon, authenticated;
@@ -253,4 +253,23 @@ describe('planning hierarchy + generic mutation', () => {
   it('dropping the old task-only function is not required for safety: it is still locked to members', async () => {
     await expect(mutate(B, 160, 'create', tid(160), wsA, null, { title: 'x' })).rejects.toThrow(/row-level security/);
   });
+});
+
+it('restricts reservations to backend and enforces ownership, deduplication and shared daily caps', async () => {
+  const reserve = async (actor: string, ws: string, n: number, limit = 3) =>
+    (await db.query<{result:string}>('select public.reserve_gai($1,$2,$3,5,$4,10,15) as result',
+      [actor, ws, op(n), limit])).rows[0].result;
+  await expect(as(A, () => reserve(A, wsA, 1))).rejects.toThrow();
+  await expect(as(A, () => db.query('select * from public.gai_reservations'))).rejects.toThrow();
+  await db.exec('set role service_role');
+  try {
+    expect(await reserve(A, wsB, 1)).toBe('forbidden');
+    expect(await reserve(A, wsA, 1)).toBe('reserved');
+    expect(await reserve(A, wsA, 1)).toBe('duplicate');
+    expect(await reserve(A, wsA, 2, 1)).toBe('limited');
+    expect(await reserve(A, wsA, 2)).toBe('reserved');
+    expect(await reserve(A, wsA, 3)).toBe('limited');
+    expect(await reserve(B, wsB, 1)).toBe('reserved');
+    expect(await reserve(B, wsB, 2)).toBe('limited');
+  } finally { await db.exec('reset role'); }
 });

@@ -1,3 +1,4 @@
+import { Gai } from './Gai';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './lib/supabase';
@@ -46,7 +47,7 @@ function Home({ session }: { session: Session }) {
 
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [ws, setWs] = useState('');
-  const [tab, setTab] = useState<'goals' | 'tasks'>('goals');
+  const [tab, setTab] = useState<'goals' | 'tasks' | 'gai'>('goals');
   const [data, setData] = useState<Data>(emptyData());
   const [muts, setMuts] = useState<Mutation[]>([]);
   const [online, setOnline] = useState(navigator.onLine);
@@ -121,6 +122,7 @@ function Home({ session }: { session: Session }) {
     await supabase.auth.signOut();
   }
 
+  const workspace = workspaces.find(w => w.id === ws);
   const pending = muts.filter(m => m.status === 'pending').length;
   const conflictRefs = [...new Map(muts.filter(m => m.status === 'conflict').map(m => [`${m.entity}:${m.entityId}`, m])).values()];
   const rejected = muts.filter(m => m.status === 'rejected');
@@ -142,7 +144,7 @@ function Home({ session }: { session: Session }) {
         <select value={ws} onChange={e => setWs(e.target.value)} style={{ padding: 8 }}>
           {workspaces.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
         </select>
-        {(['goals', 'tasks'] as const).map(t => <button key={t} onClick={() => setTab(t)} style={{ fontWeight: tab === t ? 700 : 400 }}>{t === 'goals' ? '🎯 Goals & projects' : '✅ Tasks'}</button>)}
+        {(['goals', 'tasks', 'gai'] as const).map(t => <button key={t} onClick={() => setTab(t)} style={{ fontWeight: tab === t ? 700 : 400 }}>{t === 'goals' ? '🎯 Goals & projects' : t === 'tasks' ? '✅ Tasks' : 'Gai'}</button>)}
       </div>
       {note && <p role="alert" style={{ color: '#b54708' }}>{note}</p>}
 
@@ -166,7 +168,8 @@ function Home({ session }: { session: Session }) {
         </div>)}
       </section>}
 
-      {ws && (tab === 'goals' ? <GoalsView data={data} act={act} /> : <TasksView data={data} act={act} />)}
+      {tab === 'gai' && workspace && <Gai key={ws} workspace={workspace} data={data} kv={kv} create={act.create} />}
+      {ws && tab !== 'gai' && (tab === 'goals' ? <GoalsView data={data} act={act} /> : <TasksView data={data} act={act} />)}
       <p style={{ color: '#98a2b3', fontSize: 11 }}>build {__BUILD_ID__}</p>
     </main>
   );
