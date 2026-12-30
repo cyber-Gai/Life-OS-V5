@@ -26,7 +26,7 @@ export default defineConfig(({ mode }) => {
         background_color: '#f5f7fb', theme_color: '#111827',
         icons: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png' }, { src: 'icon-512.png', sizes: '512x512', type: 'image/png' }] },
       // App shell only. API responses (user data) are never put in the service-worker cache.
-      workbox: { navigateFallback: 'index.html', runtimeCaching: [], cleanupOutdatedCaches: true },
+      workbox: { navigateFallback: 'index.html', navigateFallbackDenylist: [/\/mail-return\.html(?:\?|$)/], runtimeCaching: [], cleanupOutdatedCaches: true },
     })],
   };
 });

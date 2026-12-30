@@ -33,7 +33,7 @@ The stage 2 input shares migrations 0001 through 0003 with main. This branch kee
 - 0007_habits_calendar adds workspace-scoped habits, daily logs and events plus typed retry comparison. Stage both schema updates before building with VITE_AGENDA=true. The default build leaves Agenda off and fetches only the original four entity types.
 - Agenda supports daily, weekday and weekend habits, streaks, one-off and repeating timed events, daily overlap warnings and local JSON export of the selected workspace. Export includes device-visible pending work and excludes Gai notes, history and credentials. It is an unencrypted snapshot, not an import or recovery mechanism. Repeats created here continue until the series is removed. No Google Calendar connection.
 
-Local gates passed with 222 tests and a Chromium fixture smoke test. To reproduce with Node 22, Python Playwright and Chromium:
+Local gates passed with 227 tests and a Chromium fixture smoke test. To reproduce with Node 22, Python Playwright and Chromium:
 
     npm ci
     VITE_SUPABASE_URL=https://fixture.invalid VITE_SUPABASE_ANON_KEY=fixture npm run verify
@@ -43,7 +43,11 @@ In another terminal run `python tests/gai_smoke.py`. Set CHROMIUM for a custom b
 
 For the second browser check build with VITE_GAI_ENABLED=true VITE_GAI_MEMORY=true VITE_AGENDA=true and run the same script with TEST_AI=true TEST_MEMORY=true TEST_AGENDA=true. The fake endpoint verifies the one-message payload and draft cancellation.
 
-Future connectors require separate incremental Google consent for Gmail read-only and Calendar events read-only, encrypted server-side tokens, revocation and a user-selected record scope. Require separate write consent and preview before any send or event change. Web search needs its own server credential, cost cap and explicit query review. Treat retrieved text as untrusted. None are enabled.
+## Read-only Gmail candidate
+
+See [MAIL.md](MAIL.md) for the separate consent flow, setup, temporary session limits and mocked tests. Gmail is off by default. No stored mailbox data or automatic model sharing.
+
+Next connectors in order are a provider-neutral web search interface with explicit query review, per-user cost caps and untrusted result handling, then Google Calendar events read-only with its own incremental consent, scoped calendar selection and revocation. No sending, event writes or automatic synchronization are enabled.
 
 Separate local PostgreSQL 19 beta test using 20 pooled connections and migration 0004 with fixture ownership tables: ten identical requests reserved once. Twenty unique simultaneous requests then consumed only the four remaining slots.
 

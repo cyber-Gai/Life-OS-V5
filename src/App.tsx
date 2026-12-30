@@ -1,3 +1,4 @@
+import { Mail } from './Mail';
 import { Agenda } from './Agenda';
 import { agendaEnabled } from './lib/types';
 import { Gai } from './Gai';
@@ -49,7 +50,7 @@ function Home({ session }: { session: Session }) {
 
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [ws, setWs] = useState('');
-  const [tab, setTab] = useState<'goals' | 'tasks' | 'agenda' | 'gai'>('goals');
+  const [tab, setTab] = useState<'goals' | 'tasks' | 'agenda' | 'mail' | 'gai'>('goals');
   const [loaded, setLoaded] = useState('');
   const [data, setData] = useState<Data>(emptyData());
   const [muts, setMuts] = useState<Mutation[]>([]);
@@ -148,6 +149,7 @@ function Home({ session }: { session: Session }) {
           {workspaces.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
         </select>
         {(['goals', 'tasks', 'gai'] as const).map(t => <button key={t} onClick={() => setTab(t)} style={{ fontWeight: tab === t ? 700 : 400 }}>{t === 'goals' ? '🎯 Goals & projects' : t === 'tasks' ? '✅ Tasks' : 'Gai'}</button>)}
+        {import.meta.env.VITE_MAIL_ENABLED === 'true' && <button onClick={() => setTab('mail')}>Gmail</button>}
         {agendaEnabled && <button onClick={() => setTab('agenda')} aria-pressed={tab === 'agenda'}>Agenda</button>}
       </div>
       {note && <p role="alert" style={{ color: '#b54708' }}>{note}</p>}
@@ -172,6 +174,7 @@ function Home({ session }: { session: Session }) {
         </div>)}
       </section>}
 
+      {tab === 'mail' && workspace && <Mail key={ws} workspace={ws} />}
       {tab === 'gai' && workspace && <Gai key={ws} workspace={workspace} data={data} kv={kv} create={act.create} />}
       {tab === 'agenda' && agendaEnabled && workspace && loaded === ws &&
         <Agenda key={ws} uid={uid} workspace={workspace} data={data} act={act}
@@ -179,7 +182,7 @@ function Home({ session }: { session: Session }) {
             if (wsRef.current !== ws) throw Error('Changed workspace');
             return engine.submit({entity:'habit_logs', kind:'create', entityId:id, workspaceId:ws, baseVersion:null, payload});
           }} />}
-      {ws && loaded === ws && tab !== 'agenda' && tab !== 'gai' && (tab === 'goals' ? <GoalsView data={data} act={act} /> : <TasksView data={data} act={act} />)}
+      {ws && loaded === ws && tab !== 'mail' && tab !== 'agenda' && tab !== 'gai' && (tab === 'goals' ? <GoalsView data={data} act={act} /> : <TasksView data={data} act={act} />)}
       <p style={{ color: '#98a2b3', fontSize: 11 }}>build {__BUILD_ID__}</p>
     </main>
   );

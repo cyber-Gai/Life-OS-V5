@@ -10,11 +10,29 @@ with sync_playwright() as pw:
     writes = []
     prompts = []
     notes = {}
+    mail = []
 
     def handle(route):
         url = route.request.url
         if url.startswith('http://127.0.0.1:4174/'):
             return route.continue_()
+        if url.startswith('https://accounts.google.com/o/oauth2/v2/auth?'):
+            target = 'error=access_denied' if len(mail)==1 else 'code=fixture'
+            return route.fulfill(status=302,headers={'location':'http://127.0.0.1:4174/mail-return.html?state=test&'+target})
+        if url.endswith('/functions/v1/mail'):
+            item = route.request.post_data_json
+            mail.append(item['action'])
+            if item['action'] == 'begin':
+                return route.fulfill(json=dict(url='https://accounts.google.com/o/oauth2/v2/auth?state=test',proof='fixture'))
+            if item['action'] == 'finish':
+                assert item['state']=='test' and item['code']=='fixture'
+                return route.fulfill(json=dict(handle='fixture',until=page.evaluate('Date.now()+600000')))
+            if item['action'] == 'search':
+                return route.fulfill(json={'results':[{'subject':'Fixture subject','from':'Fixture sender','selection':'ticket'}]})
+            if item['action'] == 'preview':
+                assert item['selection']=='ticket'
+                return route.fulfill(json=dict(snippet='<img src=x> Fixture text'))
+            return route.fulfill(json={})
         if '/gai_memory?' in url:
             key = 'one' if 'eq.one' in url else 'two'
             return route.fulfill(json=[notes[key]] if key in notes else [])
@@ -39,7 +57,7 @@ with sync_playwright() as pw:
         writes.append(route.request.post_data_json)
         route.abort()
 
-    page.route('**/*', handle)
+    page.context.route('**/*', handle)
     page.add_init_script("""localStorage.setItem('sb-fixture-auth-token', JSON.stringify({
         access_token:'fixture',refresh_token:'fixture',expires_at:Math.floor(Date.now()/1000)+3600,
         user:{id:'fixture',email:'test@example.invalid'}}))""")
@@ -156,5 +174,34 @@ with sync_playwright() as pw:
         expect(page.get_by_text('Agenda · First')).to_be_visible()
         expect(page.get_by_text('Walk')).to_have_count(0)
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    if os.getenv('TEST_MAIL'):
+        count = len(prompts)
+        click('Gmail')
+        click('Connect Gmail')
+        expect(page.get_by_text('Request canceled',exact=False)).to_be_visible()
+        assert mail == ['begin']
+        click('Connect Gmail')
+        page.get_by_label('Search Gmail').fill('test')
+        click('Search')
+        expect(page.get_by_text('Fixture subject')).to_be_visible()
+        assert mail[-1]=='search'
+        click('Preview')
+        expect(page.get_by_text('<img src=x> Fixture text')).to_be_visible()
+        assert page.locator('blockquote img').count()==0
+        click('Disconnect Gmail')
+        expect(page.get_by_text('Access revoked.')).to_be_visible()
+        assert mail==['begin','begin','finish','search','preview','disconnect']
+        assert len(prompts)==count
+        expect(page.get_by_text('Fixture subject')).to_have_count(0)
+    else:
+        expect(page.get_by_text('Gmail',exact=True)).to_have_count(0)
+    # Verify the PWA navigation fallback never consumes the popup callback.
+    pwa = browser.new_page(service_workers='allow')
+    pwa.context.route('**/*', lambda route: route.continue_() if route.request.url.startswith('http://127.0.0.1:4174/') else route.abort())
+    pwa.goto('http://127.0.0.1:4174/')
+    pwa.wait_for_function('navigator.serviceWorker.controller !== null',timeout=10000)
+    pwa.goto('http://127.0.0.1:4174/mail-return.html?code=fictional&state=test')
+    expect(pwa.get_by_text('Return to Life OS.',exact=False)).to_be_visible()
+    assert pwa.url.endswith('/mail-return.html')
     print('Fixture smoke passed')
     browser.close()
