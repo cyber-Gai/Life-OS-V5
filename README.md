@@ -2,6 +2,10 @@
 
 This repository contains only V5. V4 lives in its own repository and is not affected.
 
+## Development candidate
+
+See [ROADMAP.md](ROADMAP.md) for the staging migration order, disabled feature flags and browser verification. The setup below covers the original baseline. Use the branch migrations in supabase/migrations for the candidate. An older stage 2 package uses conflicting migration numbers.
+
 ## One-time setup
 1. **Supabase**: enable Google provider; add `https://<user>.github.io/<repo-name>/**` and `http://localhost:5173/**` to Redirect URLs.
 2. **Database**: apply migrations in order — `0001_init.sql`, `0002_hardening.sql`, `0003_planning.sql`

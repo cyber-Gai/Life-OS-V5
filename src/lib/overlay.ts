@@ -2,6 +2,9 @@ import type { Mutation } from './outbox';
 import type { Entity } from './types';
 
 const DEFAULTS: Record<Entity, Record<string, unknown>> = {
+  habits: { active:true, weekdays:[0,1,2,3,4,5,6] },
+  habit_logs: { done:true },
+  events: { description:'', all_day:false, recurrence:null, recurrence_until:null },
   tasks: { priority: 'Medium', due: null, done: false, project_id: null, milestone_id: null },
   goals: { description: '', status: 'active', target_date: null },
   projects: { goal_id: null, status: 'active', target_date: null },

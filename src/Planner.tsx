@@ -1,3 +1,5 @@
+import { Commitments } from './Agenda';
+import { agendaEnabled } from './lib/types';
 import { useEffect, useState } from 'react';
 import { dailyPlan, localDay, schedule } from './lib/planner';
 import type { Data } from './lib/types';
@@ -14,6 +16,7 @@ export function Planner({data,workspace}: Scope) {
   return <section style={{border:'1px solid #d8dded', padding:12, borderRadius:12, margin:'12px 0'}}>
     <strong>Daily plan · {today}</strong>
     <p>{urgent} due or overdue · {tasks.length} open · latest device view</p>
+    {agendaEnabled && <Commitments data={data} workspace={workspace} day={today} />}
     <ol style={{paddingLeft:22}}>
       {tasks.slice(0,Math.max(3,urgent)).map(t =>
         <li key={t.id} style={{marginBottom:8}}>{t.title}<br/>

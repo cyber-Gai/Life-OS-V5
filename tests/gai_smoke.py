@@ -1,5 +1,6 @@
 """Run with Python Playwright and Chromium on a fixture.invalid build served on loopback port 4174."""
 import os
+import json
 from playwright.sync_api import sync_playwright, expect
 
 with sync_playwright() as pw:
@@ -123,5 +124,37 @@ with sync_playwright() as pw:
     expect(page.get_by_label('Message Gai')).to_have_value('add task Read book tomorrow')
     click('Forget')
     expect(page.get_by_text('Request history (0)')).to_be_visible()
+    if os.getenv('TEST_AGENDA'):
+        click('Agenda')
+        page.get_by_label('Habit name').fill('Walk')
+        click('Add habit')
+        page.get_by_label('Walk').click()
+        expect(page.get_by_label('Walk')).to_be_checked()
+        expect(page.get_by_text('Current streak 1', exact=False)).to_be_visible()
+        page.get_by_label('Event name').fill('Call')
+        page.get_by_label('Repeat',exact=True).select_option('daily')
+        click('Add event')
+        expect(page.get_by_text('Call',exact=False).first).to_be_visible()
+        page.get_by_label('Event name').fill('Review')
+        click('Add event')
+        expect(page.get_by_text('· Overlap', exact=True)).to_have_count(2)
+        click('Next day')
+        expect(page.get_by_text('· Overlap', exact=True)).to_have_count(0)
+        expect(page.get_by_text('Call',exact=False).first).to_be_visible()
+        with page.expect_download() as dl:
+            click('Download workspace JSON')
+        snapshot = json.loads(dl.value.path().read_text())
+        assert len(snapshot['workspaces']) == 1
+        tables = snapshot['workspaces'][0]['tables']
+        assert all(r['workspace_id']=='two' for table in tables.values() for r in table)
+        assert len(tables['events']) == 2 and tables['habit_logs'][0]['done']
+        assert 'Evenings' not in str(snapshot)
+        click('Gai')
+        expect(page.get_by_text('· Overlap', exact=True)).to_have_count(2)
+        page.locator('main > div > select').first.select_option('one')
+        click('Agenda')
+        expect(page.get_by_text('Agenda · First')).to_be_visible()
+        expect(page.get_by_text('Walk')).to_have_count(0)
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     print('Fixture smoke passed')
     browser.close()

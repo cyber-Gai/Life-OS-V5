@@ -1,3 +1,5 @@
+import { Agenda } from './Agenda';
+import { agendaEnabled } from './lib/types';
 import { Gai } from './Gai';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
@@ -47,7 +49,8 @@ function Home({ session }: { session: Session }) {
 
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [ws, setWs] = useState('');
-  const [tab, setTab] = useState<'goals' | 'tasks' | 'gai'>('goals');
+  const [tab, setTab] = useState<'goals' | 'tasks' | 'agenda' | 'gai'>('goals');
+  const [loaded, setLoaded] = useState('');
   const [data, setData] = useState<Data>(emptyData());
   const [muts, setMuts] = useState<Mutation[]>([]);
   const [online, setOnline] = useState(navigator.onLine);
@@ -57,10 +60,10 @@ function Home({ session }: { session: Session }) {
 
   const showLocal = useCallback(async (w: string, my?: number) => {
     const [cache, m] = await Promise.all([loadCache(kv, w), outbox.list()]);
-    if (my !== undefined && my !== seq.current) return false;
+    if (wsRef.current !== w || (my !== undefined && my !== seq.current)) return false;
     const next = emptyData();
     for (const e of ENTITIES) (next as any)[e] = overlay(cache[e] as any[], m, w, e);
-    setMuts(m); setData(next); return true;
+    setMuts(m); setData(next); setLoaded(w); return true;
   }, [kv, outbox]);
 
   const engine = useMemo(() => createSyncEngine({
@@ -145,6 +148,7 @@ function Home({ session }: { session: Session }) {
           {workspaces.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
         </select>
         {(['goals', 'tasks', 'gai'] as const).map(t => <button key={t} onClick={() => setTab(t)} style={{ fontWeight: tab === t ? 700 : 400 }}>{t === 'goals' ? '🎯 Goals & projects' : t === 'tasks' ? '✅ Tasks' : 'Gai'}</button>)}
+        {agendaEnabled && <button onClick={() => setTab('agenda')} aria-pressed={tab === 'agenda'}>Agenda</button>}
       </div>
       {note && <p role="alert" style={{ color: '#b54708' }}>{note}</p>}
 
@@ -169,7 +173,13 @@ function Home({ session }: { session: Session }) {
       </section>}
 
       {tab === 'gai' && workspace && <Gai key={ws} workspace={workspace} data={data} kv={kv} create={act.create} />}
-      {ws && tab !== 'gai' && (tab === 'goals' ? <GoalsView data={data} act={act} /> : <TasksView data={data} act={act} />)}
+      {tab === 'agenda' && agendaEnabled && workspace && loaded === ws &&
+        <Agenda key={ws} uid={uid} workspace={workspace} data={data} act={act}
+          log={(id, payload) => {
+            if (wsRef.current !== ws) throw Error('Changed workspace');
+            return engine.submit({entity:'habit_logs', kind:'create', entityId:id, workspaceId:ws, baseVersion:null, payload});
+          }} />}
+      {ws && loaded === ws && tab !== 'agenda' && tab !== 'gai' && (tab === 'goals' ? <GoalsView data={data} act={act} /> : <TasksView data={data} act={act} />)}
       <p style={{ color: '#98a2b3', fontSize: 11 }}>build {__BUILD_ID__}</p>
     </main>
   );
