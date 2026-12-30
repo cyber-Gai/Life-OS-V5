@@ -1,3 +1,5 @@
+import { Memory } from './Memory';
+import { Planner, TaskPreview } from './Planner';
 import { useEffect, useState, useRef } from 'react';
 import { reply, type Reply } from './lib/gai';
 import type { KV } from './lib/kv';
@@ -21,6 +23,7 @@ export function Gai({ workspace, data, create, kv }: {
   const [warning, setWarning] = useState('');
 
   const [remember, setRemember] = useState(false);
+  const [memory, selectMemory] = useState<string>();
   const [remote, setRemote] = useState(false);
   const [pending, setPending] = useState(false);
   const active = useRef<AbortController>();
@@ -37,7 +40,7 @@ export function Gai({ workspace, data, create, kv }: {
       let result: Reply;
       if (remote && available) {
         const { data: answer, error } = await supabase.functions.invoke('gai', {
-          body: { workspace: workspace.id, message: input, rid: crypto.randomUUID() },
+          body: { workspace: workspace.id, message: input, rid: crypto.randomUUID(), ...(memory ? {memory} : {}) },
           signal: controller.signal,
         });
         if (error || typeof answer?.text !== 'string') throw Error();
@@ -57,6 +60,7 @@ export function Gai({ workspace, data, create, kv }: {
         active.current = undefined;
         setPending(false);
         setRemote(false);
+        selectMemory(undefined);
       }
     }
   }
@@ -80,13 +84,13 @@ export function Gai({ workspace, data, create, kv }: {
     finally { setBusy(false); }
   }
 
-  async function confirmDraft() {
+  async function confirmDraft(payload?: Record<string,unknown>) {
     const draft = response?.draft;
     if (!draft || busy) return;
     setBusy(true);
     setResponse(undefined);
     try {
-      await create(draft.entity, { title: draft.title });
+      await create(draft.entity, payload ?? { title: draft.title });
       setResponse({ text: 'Queued for sync. Check the sync status above.' });
     } catch { setResponse({ text: 'Could not queue this item. Check the workspace before retrying.' }); }
     finally { setBusy(false); }
@@ -94,10 +98,12 @@ export function Gai({ workspace, data, create, kv }: {
 
   return <section style={{ overflowWrap: 'anywhere' }}>
     <strong>Gai · {remote ? 'AI request' : 'Local commands'}</strong>
-    <p>{remote ? 'Only the message below goes to the model. No history or workspace records are attached.'
-      : 'Try “what’s open?”, “add task Buy milk” or “create goal Run 5 km”.'}</p>
+    <p>{remote ? 'The model receives your message and only the saved note you explicitly select below.'
+      : 'Try “what’s open?”, “add task Buy milk tomorrow” or “create goal Run 5 km”.'}</p>
     {available && <label><input type="checkbox" disabled={pending || busy || !!response?.draft}
-      checked={remote} onChange={e => setRemote(e.target.checked)} /> Use AI for the next message only</label>}
+      checked={remote} onChange={e => { selectMemory(undefined); setRemote(e.target.checked); }} /> Use AI for the next message only</label>}
+    {import.meta.env.VITE_GAI_MEMORY === 'true' &&
+      <Memory workspace={workspace.id} remote={remote} selected={memory} select={selectMemory} pending={pending} />}
     <p><label><input type="checkbox" disabled={!ready || pending || busy}
       checked={remember} onChange={e => setRemember(e.target.checked)} /> Save requests and replies on this device while Gai is open</label></p>
     <form style={{ display: 'flex', gap: 8 }} onSubmit={event => {
@@ -112,18 +118,22 @@ export function Gai({ workspace, data, create, kv }: {
         active.current = undefined;
         setPending(false);
         setRemote(false);
+        selectMemory(undefined);
         setResponse({ text: 'Canceled. A request already sent may count toward the limit.' });
       }}>Stop</button>}
     </form>
     <div role="status" style={{ whiteSpace: 'pre-wrap', background: '#eef2ff', borderRadius: 10, marginTop: 12 }}>
-      {response && <div style={{ padding: 14 }}>{response.text}
+      {response && <div style={{ padding: 14 }}>{response.draft?.entity === 'tasks' ? 'Review task' : response.text}
         {response.draft && <>
           <p>In {workspace.name} · <b>{response.draft.title}</b></p>
-          <button disabled={busy} onClick={confirmDraft}>Confirm creation</button>{' '}
+          {response.draft.entity === 'tasks'
+            ? <TaskPreview data={data} workspace={workspace.id} title={response.draft.title} submit={confirmDraft} disabled={busy} />
+            : <button disabled={busy} onClick={() => void confirmDraft()}>Confirm creation</button>}{' '}
           <button disabled={busy} onClick={() => setResponse(undefined)}>Cancel</button>
         </>}
       </div>}
     </div>
+    <Planner data={data} workspace={workspace.id} />
     <p>Save up to 20 exchanges per workspace, including canceled previews. Reuse copies a request for editing.</p>
     {warning && <p role="alert">{warning}</p>}
     <details>

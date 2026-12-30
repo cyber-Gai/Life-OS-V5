@@ -65,3 +65,23 @@ it('keeps a reservation on cancellation and suppresses late replies', async () =
   expect(send).toHaveBeenCalledTimes(2);
   expect(generate).toHaveBeenCalledOnce();
 });
+
+it('resolves the chosen revision using caller permissions and denies stale memory before billing', async () => {
+  const workspace = crypto.randomUUID(), memory = crypto.randomUUID();
+  const send = mock();
+  const generate = vi.fn(async (prompt:string) => '{"text":"FAKE PROVIDER"}');
+  const run = handler(env,send,generate);
+  const user = () => Response.json({id});
+  send.mockResolvedValueOnce(user()).mockResolvedValueOnce(Response.json([]));
+  expect((await run(request({workspace,memory}))).status).toBe(409);
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(generate).not.toHaveBeenCalled();
+  const [url,init] = send.mock.calls[1];
+  expect(new Headers(init?.headers).get('authorization')).toBe('Bearer fixture');
+  expect(String(url)).toContain('workspace_id=eq.' + workspace);
+  expect(String(url)).toContain('actor=eq.' + id);
+  expect(String(url)).toContain('revision=eq.' + memory);
+  send.mockResolvedValueOnce(user()).mockResolvedValueOnce(Response.json([{note:'Prefer mornings'}]));
+  expect((await run(request({workspace,memory}))).ok).toBe(true);
+  expect(JSON.parse(generate.mock.calls[0][0])).toEqual({backgroundOnly:'Prefer mornings',message:'test'});
+});

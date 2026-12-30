@@ -8,11 +8,26 @@ with sync_playwright() as pw:
     page.set_default_timeout(4000)
     writes = []
     prompts = []
+    notes = {}
 
     def handle(route):
         url = route.request.url
         if url.startswith('http://127.0.0.1:4174/'):
             return route.continue_()
+        if '/gai_memory?' in url:
+            key = 'one' if 'eq.one' in url else 'two'
+            return route.fulfill(json=[notes[key]] if key in notes else [])
+        if url.endswith('/rpc/save_gai_memory'):
+            change = route.request.post_data_json
+            key = change['ws']
+            assert change['expected'] == notes.get(key, {}).get('revision')
+            revision = str(len(str(change['content'])))
+            notes[key] = dict(note=change['content'], revision=revision)
+            return route.fulfill(json=revision)
+        if '/projects?' in url and 'eq.two' in url:
+            return route.fulfill(json=[dict(id='p',workspace_id='two',goal_id='g',title='Sprint',status='active',version=1)])
+        if '/goals?' in url and 'eq.two' in url:
+            return route.fulfill(json=[dict(id='g',workspace_id='two',title='Fitness',status='active',version=1)])
         if url.endswith('/functions/v1/gai'):
             prompts.append(route.request.post_data_json)
             return route.fulfill(json={'text':'FAKE PROVIDER', 'draft':{'entity':'tasks','title':'Draft only'}})
@@ -20,7 +35,7 @@ with sync_playwright() as pw:
             return route.fulfill(json=[dict(id='one', name='First'), dict(id='two', name='Second')])
         if route.request.method == 'GET':
             return route.fulfill(json=[])
-        writes.append(route.request.post_data)
+        writes.append(route.request.post_data_json)
         route.abort()
 
     page.route('**/*', handle)
@@ -41,24 +56,59 @@ with sync_playwright() as pw:
         page.get_by_label('Use AI', exact=False).check()
         page.get_by_label('Message Gai').fill('Draft only')
         click('Send to AI')
-        expect(page.get_by_role('status')).to_contain_text('FAKE PROVIDER')
+        expect(page.get_by_role('status')).to_contain_text('Draft only')
         assert len(prompts) == 1 and prompts[0]['message'] == 'Draft only'
         assert set(prompts[0]) == {'message','rid','workspace'}
         click('Cancel')
         click('Request history (1)')
         click('Forget')
         click('Request history (0)')
+    if os.getenv('TEST_MEMORY'):
+        click('Saved memory · across devices')
+        note = page.get_by_label('Memory note')
+        note.fill('Prefer mornings')
+        click('Save memory')
+        expect(note).to_have_value('Prefer mornings')
+        expect(page.get_by_text('Delete memory')).to_be_enabled()
+        page.context.set_offline(True)
+        expect(note).to_be_disabled()
+        page.context.set_offline(False)
+        expect(note).to_have_value('Prefer mornings')
+        note.fill('Evenings')
+        click('Save memory')
+        expect(page.get_by_text('Delete memory')).to_be_enabled()
+        page.get_by_label('Use AI',exact=False).check()
+        page.get_by_label('Share this saved note',exact=False).check()
+        page.get_by_label('Message Gai').fill('Suggest')
+        click('Send to AI')
+        click('Cancel')
+        assert prompts[-1]['memory'] == '8' and 'Evenings' not in str(prompts)
+        click('Request history (1)')
+        click('Forget')
+        click('Request history (0)')
+        page.once('dialog', lambda dialog: dialog.accept())
+        click('Delete memory')
+        expect(note).to_have_value('')
     ask('create goal Never save')
     click('Cancel')
     ask('add task Wrong workspace')
-    page.locator('select').select_option('two')
+    page.locator('main > div > select').first.select_option('two')
     expect(page.get_by_text('Confirm creation')).to_have_count(0)
     expect(page.get_by_text('Request history (0)')).to_be_visible()
     assert not writes
     page.get_by_label('Save requests', exact=False).check()
-    ask('add task Read book')
+    ask('add task Read book tomorrow')
+    expect(page.get_by_label('Task title')).to_have_value('Read book')
+    assert page.get_by_label('Due',exact=True).input_value()
+    page.get_by_label('Due',exact=True).fill('2031-05-06')
+    page.get_by_label('Priority').select_option('High')
+    page.get_by_label('Goal and project').select_option(label='Fitness / Sprint')
     click('Confirm creation')
     expect(page.get_by_text('Queued for sync.', exact=False)).to_be_visible()
+    expect(page.get_by_text('High · 2031-05-06')).to_be_visible()
+    page.wait_for_timeout(200)
+    assert writes and writes[0]['p_workspace_id'] == 'two'
+    assert writes[0]['p_payload'] == dict(title='Read book',due='2031-05-06',priority='High',project_id='p')
     click('✅ Tasks')
     expect(page.get_by_text('Read book', exact=True)).to_be_visible()
     page.reload()
@@ -66,11 +116,11 @@ with sync_playwright() as pw:
     click('Request history (2)')
     click('Clear history')
     expect(page.get_by_text('Request history (0)')).to_be_visible()
-    page.locator('select').select_option('two')
+    page.locator('main > div > select').first.select_option('two')
     click('Request history (1)')
-    expect(page.get_by_text('add task Read book', exact=True)).to_be_visible()
+    expect(page.get_by_text('add task Read book tomorrow', exact=True)).to_be_visible()
     click('Reuse')
-    expect(page.get_by_label('Message Gai')).to_have_value('add task Read book')
+    expect(page.get_by_label('Message Gai')).to_have_value('add task Read book tomorrow')
     click('Forget')
     expect(page.get_by_text('Request history (0)')).to_be_visible()
     print('Fixture smoke passed')

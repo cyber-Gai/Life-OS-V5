@@ -18,3 +18,18 @@ describe('Gai local commands', () => {
     expect(reply('summary', data, 'other').text).toContain('Hidden');
   });
 });
+
+import { dailyPlan, schedule } from '../../src/lib/planner';
+
+it('plans only outstanding tasks in scope and orders urgent work before future high priority', () => {
+  const data = emptyData();
+  const task = { id:'a',workspace_id:'w',version:1,title:'Test',due:'2026-02-10',
+    priority:'Low' as const,done:false,project_id:null,milestone_id:null };
+  data.tasks.push(task, {...task,id:'b',priority:'High'}, {...task,id:'c',due:'2026-02-09'},
+    {...task,id:'d',priority:'High',due:'2026-03-01'}, {...task,done:true}, {...task,workspace_id:'other'});
+  expect(dailyPlan(data,'w','2026-02-10').map(t=>t.id)).toEqual(['c','b','a','d']);
+});
+it('parses local calendar dates at rollover and preserves invalid dates for editing', () => {
+  expect(schedule('Read due tomorrow',new Date(2026,11,31,23))).toEqual({title:'Read',due:'2027-01-01'});
+  expect(schedule('Read 2026-02-30').due).toBe('');
+});

@@ -60,7 +60,8 @@ export function handler(env: Env, send = fetch, generate = chatProvider(env, sen
     const size = Number(req.headers.get('content-length'));
     if (!size || size > 8192) return respond(413);
     const body = await req.json().catch(() => null);
-    if (!body || Object.keys(body).sort().join(',') !== 'message,rid,workspace' ||
+    if (!body || Object.keys(body).sort().join(',') !== (body.memory ? 'memory,message,rid,workspace' : 'message,rid,workspace') ||
+        (body.memory && (typeof body.memory !== 'string' || !uuid.test(body.memory))) ||
         typeof body.message !== 'string' || !body.message.trim() ||
         bytes(instructions) + bytes(body.message) > input ||
         ![body.rid,body.workspace].every(id => typeof id === 'string' && uuid.test(id))) return respond(400);
@@ -73,6 +74,19 @@ export function handler(env: Env, send = fetch, generate = chatProvider(env, sen
       if (!user.ok) return respond(401);
       const actor_id = (await user.json()).id;
       if (typeof actor_id !== 'string' || !uuid.test(actor_id)) return respond(401);
+      let prompt = body.message;
+      if (body.memory) {
+        const endpoint = new URL(env.SUPABASE_URL + '/rest/v1/gai_memory');
+        endpoint.search = new URLSearchParams({ select: 'note', workspace_id: 'eq.' + body.workspace,
+          actor: 'eq.' + actor_id, revision: 'eq.' + body.memory }).toString();
+        const read = await send(endpoint, { signal, redirect: 'error',
+          headers: { Authorization: auth, apikey: env.SUPABASE_ANON_KEY } });
+        if (!read.ok) return respond(403);
+        const notes = await read.json();
+        if (notes.length !== 1 || !notes[0].note) return respond(409);
+        prompt = JSON.stringify({ backgroundOnly: notes[0].note, message: body.message });
+        if (bytes(instructions) + bytes(prompt) > input) return respond(413);
+      }
       const key = env.SUPABASE_SERVICE_ROLE_KEY;
       const reservation = await send(env.SUPABASE_URL + '/rest/v1/rpc/reserve_gai', {
         method: 'POST', signal, redirect: 'error',
@@ -84,7 +98,7 @@ export function handler(env: Env, send = fetch, generate = chatProvider(env, sen
       const result = await reservation.json();
       if (result !== 'reserved') return respond(result === 'forbidden' ? 403 : result === 'duplicate' ? 409 : 429);
       signal.throwIfAborted();
-      const raw = await generate(body.message, output, signal);
+      const raw = await generate(prompt, output, signal);
       signal.throwIfAborted();
       return respond(200, parseReply(raw));
     } catch { return respond(502); }

@@ -273,3 +273,21 @@ it('restricts reservations to backend and enforces ownership, deduplication and 
     expect(await reserve(B, wsB, 2)).toBe('limited');
   } finally { await db.exec('reset role'); }
 });
+
+it('isolates memory, fences concurrent edits and prevents resurrection after forget', async () => {
+  const save = (user:string, ws:string, revision:string|null, note:string|null) => as(user, async () =>
+    (await db.query<{rev:string}>('select public.save_gai_memory($1,$2,$3) rev',[ws,revision,note])).rows[0].rev);
+  const first = await save(A, wsA, null, 'Prefer mornings');
+  await expect(save(A,wsA,null,'Repeated')).rejects.toThrow();
+  await expect(save(B,wsA,first,'Overwrite')).rejects.toThrow();
+  await expect(save(A,wsB,null,'Foreign')).rejects.toThrow();
+  await expect(as(B, () => db.query('delete from public.gai_memory'))).rejects.toThrow();
+  expect(await rows(B,'select * from public.gai_memory')).toEqual([]);
+  expect(await rows(A,'select note from public.gai_memory')).toEqual([{note:'Prefer mornings'}]);
+  const second = await save(A,wsA,first,'Prefer evenings');
+  await expect(save(A,wsA,first,null)).rejects.toThrow();
+  await save(A,wsA,second,null);
+  await expect(save(A,wsA,second,'Stale')).rejects.toThrow();
+  await expect(save(A,wsA,null,'Stale create')).rejects.toThrow();
+  expect(await rows(A,'select note from public.gai_memory')).toEqual([{note:null}]);
+});
