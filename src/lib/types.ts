@@ -11,3 +11,13 @@ export type Milestone = Base & { title: string; project_id: string; due: string 
 export type Workspace = { id: string; name: string; kind: string };
 export type Data = { tasks: Task[]; goals: Goal[]; projects: Project[]; milestones: Milestone[] };
 export const emptyData = (): Data => ({ tasks: [], goals: [], projects: [], milestones: [] });
+
+// Slice 2b row types. These are NOT yet part of Entity/ENTITIES/Data: the app does not fetch them until stage 3,
+// because loading them requires migration 0007 on the database.
+export type Habit = Base & { title: string; weekdays: number[]; active: boolean; created_at?: string };
+export type HabitLog = Base & { habit_id: string; day: string; done: boolean };
+export type Recurrence = 'daily' | 'weekly' | 'monthly';
+export type CalEvent = Base & {
+  title: string; description: string; starts_at: string; ends_at: string; timezone: string;
+  all_day: boolean; recurrence: Recurrence | null; recurrence_until: string | null;
+};

@@ -291,3 +291,224 @@ it('isolates memory, fences concurrent edits and prevents resurrection after for
   await expect(save(A,wsA,null,'Stale create')).rejects.toThrow();
   expect(await rows(A,'select note from public.gai_memory')).toEqual([{note:null}]);
 });
+
+// ---------------------------------------------------------------- regressions (review findings 2 and 4)
+describe('regression: milestone belongs to the task project', () => {
+  const r = (n: number) => `70000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const ro = (n: number) => `71000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const call = (uid: string, n: number, entity: string, kind: string, id: string, ws: string, base: number | null, payload: object = {}) =>
+    as(uid, async () => (await db.query<{ r: any }>(
+      `select public.apply_mutation($1::uuid,$2,$3,$4::uuid,$5::uuid,$6::int,$7::jsonb) as r`,
+      [ro(n), entity, kind, id, ws, base, JSON.stringify(payload)])).rows[0].r);
+  // From the planning tests: project P1 = gid(2) (in goal 1), milestone M1 = gid(3) (in P1).
+  const P1 = '40000000-0000-4000-8000-000000000002', M1 = '40000000-0000-4000-8000-000000000003';
+  const P2 = r(1), M2 = r(2);
+  let wsA_: string;
+
+  beforeAll(async () => {
+    wsA_ = (await rows(A, `select id from public.workspaces where kind='personal'`))[0].id;
+    expect((await call(A, 1, 'projects', 'create', P2, wsA_, null, { title: 'Second project' })).status).toBe('applied');
+    expect((await call(A, 2, 'milestones', 'create', M2, wsA_, null, { title: 'Milestone in P2', project_id: P2 })).status).toBe('applied');
+  });
+
+  it('a task cannot reference a milestone from a different project in the same workspace', async () => {
+    await expect(call(A, 3, 'tasks', 'create', r(10), wsA_, null, { title: 'x', project_id: P1, milestone_id: M2 })).rejects.toThrow(/foreign key/);
+    await expect(call(A, 4, 'tasks', 'create', r(11), wsA_, null, { title: 'x', project_id: P2, milestone_id: M1 })).rejects.toThrow(/foreign key/);
+  });
+  it('a task cannot have a milestone without a project', async () => {
+    await expect(call(A, 5, 'tasks', 'create', r(12), wsA_, null, { title: 'x', milestone_id: M1 })).rejects.toThrow(/check constraint/);
+  });
+  it('a direct table write cannot bypass the composite key', async () => {
+    await expect(as(A, () => db.query(`insert into public.tasks(id,workspace_id,title,project_id,milestone_id) values ('${r(13)}','${wsA_}','x','${P2}','${M1}')`)))
+      .rejects.toThrow(/foreign key/);
+  });
+  it('moving a task to another project is refused while it keeps a milestone from the old one; clearing both together works', async () => {
+    expect((await call(A, 6, 'tasks', 'create', r(14), wsA_, null, { title: 'linked', project_id: P1, milestone_id: M1 })).status).toBe('applied');
+    await expect(call(A, 7, 'tasks', 'update', r(14), wsA_, 1, { project_id: P2 })).rejects.toThrow(/foreign key/);
+    expect(await call(A, 8, 'tasks', 'update', r(14), wsA_, 1, { project_id: P2, milestone_id: null })).toMatchObject({ status: 'applied', version: 2 });
+    expect((await rows(A, `select project_id, milestone_id from public.tasks where id='${r(14)}'`))[0]).toEqual({ project_id: P2, milestone_id: null });
+  });
+  it('a milestone cannot be moved to another project, by function or by direct update', async () => {
+    await expect(call(A, 9, 'milestones', 'update', M1, wsA_, 1, { project_id: P2 })).rejects.toThrow(/not allowed/);
+    await expect(as(A, () => db.query(`update public.milestones set project_id='${P2}' where id='${M1}'`))).rejects.toThrow(/permission denied/);
+  });
+});
+
+describe('regression: a duplicate create never reports false success', () => {
+  const d = (n: number) => `72000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const dop = (n: number) => `73000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const call = (uid: string, n: number, entity: string, kind: string, id: string, ws: string, base: number | null, payload: object = {}) =>
+    as(uid, async () => (await db.query<{ r: any }>(
+      `select public.apply_mutation($1::uuid,$2,$3,$4::uuid,$5::uuid,$6::int,$7::jsonb) as r`,
+      [dop(n), entity, kind, id, ws, base, JSON.stringify(payload)])).rows[0].r);
+  let wsA_: string, wsB_: string;
+  beforeAll(async () => {
+    wsA_ = (await rows(A, `select id from public.workspaces where kind='personal'`))[0].id;
+    wsB_ = (await rows(B, `select id from public.workspaces where kind='personal'`))[0].id;
+    expect((await call(A, 1, 'goals', 'create', d(1), wsA_, null, { title: 'first' })).status).toBe('applied');
+  });
+
+  it('a new operation reusing an id with different content is rejected, and the original row is untouched', async () => {
+    expect(await call(A, 2, 'goals', 'create', d(1), wsA_, null, { title: 'second' })).toMatchObject({ status: 'rejected', reason: 'id already exists with different content' });
+    expect((await rows(A, `select title from public.goals where id='${d(1)}'`))[0].title).toBe('first');
+  });
+  it('a genuine retry (new operation, identical requested values) converges without a second row', async () => {
+    expect(await call(A, 3, 'goals', 'create', d(1), wsA_, null, { title: 'first' })).toMatchObject({ status: 'applied', noop: true, version: 1 });
+    expect(Number((await rows(A, `select count(*)::int n from public.goals where id='${d(1)}'`))[0].n)).toBe(1);
+  });
+  it('replaying the original operation id returns its stored result', async () => {
+    expect(await call(A, 1, 'goals', 'create', d(1), wsA_, null, { title: 'first' })).toMatchObject({ status: 'applied', replayed: true });
+  });
+  it('a soft-deleted id cannot be recreated under a new operation', async () => {
+    expect(await call(A, 4, 'goals', 'delete', d(1), wsA_, 1)).toMatchObject({ status: 'applied' });
+    expect(await call(A, 5, 'goals', 'create', d(1), wsA_, null, { title: 'first' })).toMatchObject({ status: 'rejected', reason: 'id was deleted' });
+  });
+  it("an id held by another account's workspace is rejected without revealing that it exists", async () => {
+    expect(await call(B, 6, 'goals', 'create', d(1), wsB_, null, { title: 'mine' })).toMatchObject({ status: 'rejected', reason: 'id unavailable' });
+    expect((await rows(A, `select title, deleted_at is not null as gone from public.goals where id='${d(1)}'`))[0]).toEqual({ title: 'first', gone: true });
+  });
+  it('the task-only create path has the same protection', async () => {
+    const tk = d(50);
+    expect((await mutate(A, 900, 'create', tk, wsA, null, { title: 'one' })).status).toBe('applied');
+    expect(await mutate(A, 901, 'create', tk, wsA, null, { title: 'two' })).toMatchObject({ status: 'rejected', reason: 'id already exists with different content' });
+    expect(await mutate(A, 902, 'create', tk, wsA, null, { title: 'one' })).toMatchObject({ status: 'applied', noop: true });
+  });
+});
+
+// ---------------------------------------------------------------- slice 2b: habits, habit check-offs, events (migration 0007)
+describe('habits, check-offs and events', () => {
+  const id = (n: number) => `80000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const oid = (n: number) => `81000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const call = (uid: string, n: number, entity: string, kind: string, eid: string, ws: string, base: number | null, payload: object = {}) =>
+    as(uid, async () => (await db.query<{ r: any }>(
+      `select public.apply_mutation($1::uuid,$2,$3,$4::uuid,$5::uuid,$6::int,$7::jsonb) as r`,
+      [oid(n), entity, kind, eid, ws, base, JSON.stringify(payload)])).rows[0].r);
+  const dayOffset = (d: number) => new Date(Date.now() + d * 86_400_000).toISOString().slice(0, 10);
+  let wsP: string, wsAc: string, wsPB: string;
+  const H = id(1), H2 = id(2);
+
+  beforeAll(async () => {
+    wsP = (await rows(A, `select id from public.workspaces where kind='personal'`))[0].id;
+    wsAc = (await rows(A, `select id from public.workspaces where kind='academic'`))[0].id;
+    wsPB = (await rows(B, `select id from public.workspaces where kind='personal'`))[0].id;
+    expect((await call(A, 1, 'habits', 'create', H, wsP, null, { title: 'Review pharmacology', weekdays: [1, 2, 3, 4, 5] })).status).toBe('applied');
+    expect((await call(A, 2, 'habits', 'create', H2, wsP, null, { title: 'Walk' })).status).toBe('applied');
+  });
+
+  describe('habits', () => {
+    it('defaults to every day when no weekdays are given', async () => {
+      expect((await rows(A, `select weekdays from public.habits where id='${H2}'`))[0].weekdays).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    });
+    it('rejects empty, out-of-range and duplicated weekdays', async () => {
+      for (const [i, w] of [[], [7], [-1], [1, 1], [0, 1, 2, 3, 4, 5, 6, 0]].entries())
+        await expect(call(A, 10 + i, 'habits', 'create', id(10 + i), wsP, null, { title: 'bad', weekdays: w })).rejects.toThrow(/check constraint/);
+    });
+    it('REGRESSION: a retry asking for a subset of the stored weekdays is not mistaken for the same request', async () => {
+      // old behaviour: [1] "is contained in" [1,2,3,4,5], so a new create with [1] was reported as a successful no-op
+      expect(await call(A, 20, 'habits', 'create', H, wsP, null, { title: 'Review pharmacology', weekdays: [1] }))
+        .toMatchObject({ status: 'rejected', reason: 'id already exists with different content' });
+      expect(await call(A, 21, 'habits', 'create', H, wsP, null, { title: 'Review pharmacology', weekdays: [1, 2, 3, 4, 5] }))
+        .toMatchObject({ status: 'applied', noop: true });
+    });
+    it('REGRESSION: a stale update to a subset of the weekdays is a conflict, not a silent no-op', async () => {
+      expect(await call(A, 22, 'habits', 'update', H, wsP, 99, { weekdays: [1] })).toMatchObject({ status: 'conflict', server: { fields: { weekdays: [1, 2, 3, 4, 5] } } });
+      expect(await call(A, 23, 'habits', 'update', H, wsP, 99, { weekdays: [1, 2, 3, 4, 5] })).toMatchObject({ status: 'applied', noop: true });
+    });
+  });
+
+  describe('check-offs', () => {
+    const L = (n: number) => id(100 + n);
+    it('records a day, and a second device sending the identical create converges', async () => {
+      const today = dayOffset(0);
+      expect(await call(A, 30, 'habit_logs', 'create', L(1), wsP, null, { habit_id: H, day: today, done: true })).toMatchObject({ status: 'applied', version: 1 });
+      expect(await call(A, 31, 'habit_logs', 'create', L(1), wsP, null, { habit_id: H, day: today, done: true })).toMatchObject({ status: 'applied', noop: true });
+      expect(Number((await rows(A, `select count(*)::int n from public.habit_logs where habit_id='${H}' and day='${today}'`))[0].n)).toBe(1);
+    });
+    it('a different id for the same habit and day is refused by the database', async () => {
+      await expect(call(A, 32, 'habit_logs', 'create', L(2), wsP, null, { habit_id: H, day: dayOffset(0), done: true })).rejects.toThrow(/duplicate key/);
+    });
+    it('a conflicting duplicate (same id, different done) is rejected, not reported as success', async () => {
+      expect(await call(A, 33, 'habit_logs', 'create', L(1), wsP, null, { habit_id: H, day: dayOffset(0), done: false }))
+        .toMatchObject({ status: 'rejected', reason: 'id already exists with different content' });
+    });
+    it('unticking is an update to done=false, and the row survives', async () => {
+      expect(await call(A, 34, 'habit_logs', 'update', L(1), wsP, 1, { done: false })).toMatchObject({ status: 'applied', version: 2 });
+      expect((await rows(A, `select done from public.habit_logs where id='${L(1)}'`))[0].done).toBe(false);
+    });
+    it('habit and day are fixed after creation', async () => {
+      await expect(call(A, 35, 'habit_logs', 'update', L(1), wsP, 2, { day: dayOffset(-1) })).rejects.toThrow(/not allowed after creation/);
+      await expect(call(A, 36, 'habit_logs', 'update', L(1), wsP, 2, { habit_id: H2 })).rejects.toThrow(/not allowed after creation/);
+      await expect(as(A, () => db.query(`update public.habit_logs set day = '2020-01-01' where id='${L(1)}'`))).rejects.toThrow(/permission denied/);
+    });
+    it('allows past days, refuses a day later than tomorrow in UTC (covers UTC+14), and refuses nonsense dates', async () => {
+      expect((await call(A, 37, 'habit_logs', 'create', L(3), wsP, null, { habit_id: H, day: dayOffset(-3), done: true })).status).toBe('applied');
+      expect((await call(A, 38, 'habit_logs', 'create', L(4), wsP, null, { habit_id: H, day: dayOffset(1), done: true })).status).toBe('applied');
+      await expect(call(A, 39, 'habit_logs', 'create', L(5), wsP, null, { habit_id: H, day: dayOffset(2), done: true })).rejects.toThrow(/in the future/);
+      await expect(call(A, 40, 'habit_logs', 'create', L(6), wsP, null, { habit_id: H, day: '1999-12-31', done: true })).rejects.toThrow(/check constraint/);
+    });
+    it('cannot attach a check-off to a habit in another workspace, or to a habit that does not exist', async () => {
+      await expect(call(A, 41, 'habit_logs', 'create', L(7), wsAc, null, { habit_id: H, day: dayOffset(-5), done: true })).rejects.toThrow(/foreign key/);
+      await expect(call(A, 42, 'habit_logs', 'create', L(8), wsP, null, { habit_id: id(999), day: dayOffset(-5), done: true })).rejects.toThrow(/foreign key/);
+    });
+  });
+
+  describe('events', () => {
+    const E = (n: number) => id(200 + n);
+    const base = { title: 'Pharmacology lecture', starts_at: '2026-11-06T09:00:00Z', ends_at: '2026-11-06T11:00:00Z', timezone: 'Africa/Accra' };
+    it('creates an event with a timezone and an optional repeat rule', async () => {
+      expect(await call(A, 50, 'events', 'create', E(1), wsP, null, { ...base, recurrence: 'weekly', recurrence_until: '2026-12-18' })).toMatchObject({ status: 'applied', version: 1 });
+    });
+    it('rejects an end before the start, an unknown repeat, an until-date without a repeat, and an until-date before the start', async () => {
+      await expect(call(A, 51, 'events', 'create', E(2), wsP, null, { ...base, ends_at: '2026-11-06T08:00:00Z' })).rejects.toThrow(/check constraint/);
+      await expect(call(A, 52, 'events', 'create', E(3), wsP, null, { ...base, recurrence: 'yearly' })).rejects.toThrow(/check constraint/);
+      await expect(call(A, 53, 'events', 'create', E(4), wsP, null, { ...base, recurrence_until: '2026-12-18' })).rejects.toThrow(/check constraint/);
+      await expect(call(A, 54, 'events', 'create', E(5), wsP, null, { ...base, recurrence: 'daily', recurrence_until: '2026-01-01' })).rejects.toThrow(/check constraint/);
+    });
+    it('rejects malformed timezone names', async () => {
+      for (const [i, tz] of ['', 'Africa Accra', "UTC'; drop table x;--", 'a'.repeat(70)].entries())
+        await expect(call(A, 55 + i, 'events', 'create', E(10 + i), wsP, null, { ...base, timezone: tz })).rejects.toThrow(/check constraint/);
+    });
+    it('REGRESSION: the same instant written with a different UTC offset is a genuine retry, not "different content"', async () => {
+      // old behaviour compared the JSON text, so 09:00Z vs 10:00+01:00 looked different and a real retry was rejected
+      const res = await call(A, 60, 'events', 'create', E(1), wsP, null, { ...base, starts_at: '2026-11-06T10:00:00+01:00', recurrence: 'weekly', recurrence_until: '2026-12-18' });
+      expect(res).toMatchObject({ status: 'applied', noop: true });
+    });
+    it('REGRESSION: a different instant is still rejected', async () => {
+      expect(await call(A, 61, 'events', 'create', E(1), wsP, null, { ...base, starts_at: '2026-11-06T09:30:00Z', recurrence: 'weekly', recurrence_until: '2026-12-18' }))
+        .toMatchObject({ status: 'rejected', reason: 'id already exists with different content' });
+    });
+    it('updates with a stale version conflict and report the server values for the fields asked about', async () => {
+      expect(await call(A, 62, 'events', 'update', E(1), wsP, 1, { title: 'Moved lecture' })).toMatchObject({ status: 'applied', version: 2 });
+      expect(await call(A, 63, 'events', 'update', E(1), wsP, 1, { title: 'Other title' })).toMatchObject({ status: 'conflict', server: { version: 2, fields: { title: 'Moved lecture' } } });
+    });
+  });
+
+  describe('isolation and permissions', () => {
+    it("user B cannot read A's habits, check-offs or events", async () => {
+      for (const t of ['habits', 'habit_logs', 'events']) expect(await rows(B, `select 1 from public.${t}`)).toHaveLength(0);
+    });
+    it("user B cannot write into A's workspace or change A's rows", async () => {
+      await expect(call(B, 70, 'habits', 'create', id(300), wsP, null, { title: 'planted' })).rejects.toThrow(/row-level security/);
+      expect((await call(B, 71, 'habits', 'update', H, wsP, 1, { title: 'hacked' })).status).toBe('rejected');
+      expect((await call(B, 72, 'events', 'delete', id(201), wsP, 1)).status).toBe('rejected');
+    });
+    it("B cannot attach a check-off to A's habit from B's own workspace", async () => {
+      await expect(call(B, 73, 'habit_logs', 'create', id(301), wsPB, null, { habit_id: H, day: dayOffset(-9), done: true })).rejects.toThrow(/foreign key/);
+    });
+    it('anon is locked out and clients cannot bypass the function with direct writes', async () => {
+      for (const t of ['habits', 'habit_logs', 'events']) await expect(rows(null, `select * from public.${t}`)).rejects.toThrow(/permission denied/);
+      await expect(as(A, () => db.query(`insert into public.habits(id,workspace_id,title,version) values ('${id(302)}','${wsP}','x',9)`))).rejects.toThrow(/permission denied/);
+      await expect(as(A, () => db.query(`delete from public.events`))).rejects.toThrow(/permission denied/);
+      await expect(as(A, () => db.query(`update public.habit_logs set version = 1`))).rejects.toThrow(/permission denied/);
+    });
+    it('server-owned and unknown fields are refused', async () => {
+      await expect(call(A, 74, 'events', 'create', id(303), wsP, null, { ...base3(), created_by: B })).rejects.toThrow(/not allowed/);
+      await expect(call(A, 75, 'habits', 'update', H, wsP, 99, { version: 5 })).rejects.toThrow(/not allowed/);
+    });
+    it('all three tables are audited under their own names', async () => {
+      const t = (await rows(A, `select distinct table_name from public.audit_log where table_name in ('habits','habit_logs','events') order by 1`)).map(r => r.table_name);
+      expect(t).toEqual(['events', 'habit_logs', 'habits']);
+    });
+  });
+  function base3() { return { title: 'x', starts_at: '2026-11-06T09:00:00Z', ends_at: '2026-11-06T10:00:00Z' }; }
+});

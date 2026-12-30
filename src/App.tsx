@@ -41,7 +41,7 @@ function Home({ session }: { session: Session }) {
   const uid = session.user.id;
   const ctx = useMemo(() => {
     const kv = idbKV(uid);                       // storage partitioned by account
-    return { kv, outbox: new Outbox(kv, uid) };
+    return { kv, outbox: new Outbox(kv, uid, undefined, undefined, webLocksExclusive(`lifeos-outbox-${uid}`)) };
   }, [uid]);
   const { kv, outbox } = ctx;
 

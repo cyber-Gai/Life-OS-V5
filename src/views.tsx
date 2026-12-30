@@ -44,7 +44,7 @@ export function TasksView({ data, act }: { data: Data; act: Actions }) {
           <li key={t.id} style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '10px 0', borderBottom: '1px solid #e6e9ef', flexWrap: 'wrap' }}>
             <input type="checkbox" checked={t.done} onChange={() => act.update('tasks', t, { done: !t.done })} />
             <span style={{ flex: 1, textDecoration: t.done ? 'line-through' : 'none' }}>{t.title}</span>
-            <select value={t.project_id && live.has(t.project_id) ? t.project_id : ''} onChange={e => act.update('tasks', t, { project_id: e.target.value || null })}>
+            <select value={t.project_id && live.has(t.project_id) ? t.project_id : ''} onChange={e => act.update('tasks', t, { project_id: e.target.value || null, milestone_id: null })}>
               <option value="">No project</option>
               {data.projects.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
             </select>
