@@ -22,3 +22,35 @@
 .gai .planner li{padding-left:6px}
 .gai input,.gai textarea{font-size:16px}
 @media(max-width:375px){.gai .prompts button{padding-inline:5px;font-size:13px}}
+.chatRoom{display:flex;flex-direction:column;max-width:760px;margin:auto;overflow-wrap:anywhere}
+.chatRoom .thread{overflow:auto;flex:1;min-height:0;padding:4px 3px 14px;overscroll-behavior:contain}
+.chatRoom header.gaiIntro{gap:4px;padding:4px 0 10px}
+.chatRoom header .owl{width:36px}
+.chatRoom header h1{font-size:23px;margin-right:auto}
+.chatRoom header button{padding:6px 9px;font-size:14px;min-height:44px;border:0;background:none}
+.chatRoom header button[aria-pressed=true]{background:#dcece4;color:var(--green)}
+.chatRoom .welcome{text-align:center;max-width:360px;margin:clamp(14px,9vh,96px) auto 0}
+.welcome .owl{width:76px}
+.chatRoom .welcome h2{font:550 28px Fraunces,serif;margin:8px auto}
+.welcome .prompts{justify-content:center}
+.chatRoom .mine,.chatRoom .theirs{width:fit-content;max-width:88%;padding:12px 16px;border-radius:18px;white-space:pre-wrap;background:#e1efe6}
+.chatRoom .mine{margin-left:auto;background:var(--green);color:white;border-bottom-right-radius:4px}
+.chatRoom .composer{background:white;padding:10px;border-radius:20px;border:1px solid var(--rule);box-shadow:0 5px 20px #103f3d0d;max-height:50%;overflow:auto}
+.composer label,.chatRoom .tools>summary{font-size:14px;color:var(--green)}
+.composer form{margin-top:6px}
+.composer input{font-size:16px}
+.composer button{background:var(--green);color:white;min-height:44px}
+.chatRoom .captureBox h2{display:none}
+@media(max-height:510px){.chatRoom .welcome{margin:0}.welcome .owl{display:none}}
+.shell:has(.chatRoom){padding-bottom:0}
+.shell:has(.chatRoom) footer{display:none}
+.gai.chatRoom header.gaiIntro{background:var(--green);padding:6px 8px}
+.gai.chatRoom header.gaiIntro .owl{width:34px}
+.gai.chatRoom header.gaiIntro button:not([aria-pressed=true]){color:white}
+@media(max-width:360px){.chatRoom header button{padding-inline:5px;font-size:13px}}
+@media(max-height:735px){
+  .chatRoom .welcome{margin:12px auto}
+  .chatRoom .welcome .owl{display:none}
+  .chatRoom .welcome h2{font-size:23px}
+  .chatRoom .welcome p{margin:6px 0;font-size:14px}
+}

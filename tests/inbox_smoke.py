@@ -46,6 +46,7 @@ with sync_playwright() as pw:
     def click(name):
         p.get_by_role('button',name=name,exact=True).click()
     click('Gai')
+    p.get_by_role('button',name='Brain dump',exact=True).click()
     text=p.get_by_label('Brain dump')
     if os.getenv('TEST_ORGANIZE'):
         text.fill('Transaction ID: 1234567890')
@@ -143,6 +144,8 @@ with sync_playwright() as pw:
     click('Review inbox · 1')
     expect(items).to_have_count(1)
     p.get_by_label('Workspace',exact=True).select_option('two')
+    click('Ask Gai')
+    p.locator('.tools > summary').click()
     expect(p.locator('.focus')).to_contain_text('Other private title')
     p.get_by_label('Workspace',exact=True).select_option('one')
     expect(p.locator('.nudge')).to_contain_text('Studies (1)')
@@ -163,6 +166,7 @@ with sync_playwright() as pw:
     expect(money.locator('option')).to_have_count(1)
     p.reload()
     click('Gai')
+    p.get_by_role('button',name='Brain dump',exact=True).click()
     expect(text).to_be_visible()
     expect(items).to_have_count(0)
     event=next(w['p_payload'] for w in writes if w['p_entity']=='events')

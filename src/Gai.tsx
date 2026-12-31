@@ -15,8 +15,8 @@ import { supabase } from './lib/supabase';
 const available = import.meta.env.VITE_GAI_ENABLED === 'true';
 type Turn = { question: string; answer: string };
 
-export function Gai({ workspace, data, create, kv, children }: {
-  children?:React.ReactNode;
+export function Gai({ initialDump, workspace, data, create, kv, children }: {
+  initialDump:boolean; children?:React.ReactNode;
   workspace: Workspace; data: Data; create: Actions['create']; kv: KV;
 }) {
   const key = 'gai:v1:' + workspace.id;
@@ -43,6 +43,8 @@ export function Gai({ workspace, data, create, kv, children }: {
     if (!input.trim() || busy || pending || response?.draft) return;
     const controller = new AbortController();
     active.current = controller;
+    if(question) setTurns(old=>[...old,{question,answer:response?.text??'Preview closed.'}].slice(-19));
+    setQuestion(input);
     setResponse(undefined);
     setPending(true);
     try {
@@ -106,36 +108,69 @@ export function Gai({ workspace, data, create, kv, children }: {
     finally { confirming.current=false; setBusy(false); }
   }
 
-  return <section className="gai">
-    <header className="gaiIntro"><Owl/><div><h1>Gai</h1><strong>{remote ? 'AI request' : 'Local planner · No AI connection'}</strong></div></header>
-    {children}
-    <h3>Ask Gai</h3>
-    <p>{remote ? 'The model receives your message and only the saved note you explicitly select below.'
-      : 'Try “what’s open?”, “add task Buy milk tomorrow” or “create goal Run 5 km”.'}</p>
-    {available && <label><input type="checkbox" disabled={pending || busy || !!response?.draft}
-      checked={remote} onChange={e => { setSol(false); choose(undefined); selectMemory(undefined); setRemote(e.target.checked); }} /> Use AI for the next message only</label>}
-    {available&&remote&&<p><label><input type="checkbox" disabled={pending} checked={sol} onChange={e=>setSol(e.target.checked)}/> Use GPT-6.2 Sol once instead of GPT-6 Luna</label></p>}
-    <form style={{ display: 'flex', gap: 8 }} onSubmit={event => {
-      event.preventDefault();
-      void ask();
-    }}>
-      <input ref={editor} aria-label="Message Gai" placeholder="Add task … or ask for a summary" maxLength={200} disabled={pending || busy || !!response?.draft}
-        style={{ flex: 1, minWidth: 0, padding: 10 }} value={input} onChange={e => setInput(e.target.value)} />
-      <button disabled={pending || busy || !input.trim() || !!response?.draft}>{remote ? 'Send to AI' : 'Ask'}</button>
-      {pending && <button type="button" onClick={() => {
-        active.current?.abort();
-        active.current = undefined;
-        setPending(false);
-        setSol(false); setRemote(false);
-        selectMemory(undefined);
-        setResponse({ text: 'Canceled. A request already sent may count toward the limit.' });
-      }}>Stop</button>}
-    </form>
+
+  const [dump,mode]=useState(initialDump);
+  const [question,setQuestion]=useState('');
+  const [turns,setTurns]=useState<Turn[]>([]);
+  const stream=useRef<HTMLDivElement>(null);
+  const room=useRef<HTMLElement>(null);
+  useEffect(()=>{
+    const view=window.visualViewport;
+    const resize=()=>{
+      const el=room.current;
+      if(!el)return;
+      const height=view?.height??innerHeight;
+      const keyboard=innerHeight-height>120;
+      const dock=document.querySelector('.dock');
+      const bottom=height-(dock&&!keyboard?Math.max(122,parseFloat(getComputedStyle(dock).bottom)+108):12);
+      el.style.height=Math.max(226,bottom-el.getBoundingClientRect().top-window.scrollY)+'px';
+    };
+    resize();
+    view?.addEventListener('resize',resize);
+    window.addEventListener('resize',resize);
+    return ()=>{view?.removeEventListener('resize',resize);window.removeEventListener('resize',resize)};
+  },[]);
+  useEffect(()=>{
+    if(!dump && stream.current) stream.current.scrollTop=stream.current.scrollHeight;
+  },[question,response,dump]);
+  return <section ref={room} className="gai chatRoom">
+    <header className="gaiIntro"><Owl/><h1>Gai</h1>
+      <button aria-pressed={!dump} onClick={()=>mode(false)}>Ask Gai</button>
+      <button aria-pressed={dump} disabled={pending||busy||!!response?.draft} onClick={()=>{mode(true);setRemote(false);setSol(false);selectMemory(undefined)}}>Brain dump</button>
+    </header>
+    <div className="thread" hidden={!dump}>{children}</div>
+    <div className="thread" aria-label="Conversation" role="region" tabIndex={0} hidden={dump} ref={stream}>
+      <details className="tools"><summary>Daily plan · Memory · History</summary>
+    {(import.meta.env.VITE_GAI_MEMORY === 'true' || (import.meta.env.PROD && import.meta.env.VITE_GAI_MEMORY === undefined)) &&
+      <Memory local={local} choose={choose} workspace={workspace.id} remote={remote} selected={memory} select={selectMemory} pending={pending} />}
+    <Planner local={local} data={data} workspace={workspace.id} />
+    {import.meta.env.VITE_SEARCH_ENABLED === "true" && <WebSearch workspace={workspace.id} />}
+    <p><label><input type="checkbox" disabled={!ready || pending || busy}
+      checked={remember} onChange={e => setRemember(e.target.checked)} /> Save requests and replies on this device while Gai is open</label></p>
+    <p>Save up to 20 exchanges per workspace, including canceled previews. Reuse copies a request for editing.</p>
+    {warning && <p role="alert">{warning}</p>}
+    <details>
+      <summary>Request history ({history.length})</summary>
+      <button disabled={!ready || pending || busy || !history.length} onClick={() => { setResponse(undefined); setQuestion(""); setTurns([]); void store([]); }}>Clear history</button>
+      {[...history].reverse().map((turn, i) => <p key={i}><b>{turn.question}</b><br/>{turn.answer}<br/>
+        <button disabled={pending || busy || !!response?.draft} onClick={() => setInput(turn.question)}>Reuse</button>{' '}
+        <button disabled={pending || busy} onClick={() => {setTurns([]);if(!response?.draft){setQuestion("");setResponse(undefined)} void store(history.filter((_, j) => j !== history.length - i - 1))}}>Forget</button>
+      </p>)}
+    </details>
+
+      </details>
+      {!question && !turns.length && <div className="welcome"><Owl/><h2>What’s on your mind?</h2>
+        <p>Ask about open tasks or start a goal. For a mix of ideas, try Brain dump.</p>
     {!remote && !response?.draft && <div className="prompts">
       {['Summary','Add task','Create goal'].map(label=><button key={label} disabled={pending || busy}
         onClick={()=>{setInput(label+(label==='Summary'?'':' ')); editor.current?.focus()}}>
         {label}</button>)}
     </div>}
+
+      </div>}
+      {turns.map((t,i)=><div key={i}><p className="mine">{t.question}</p><p className="theirs">{t.answer}</p></div>)}
+      {question && <p className="mine">{question}</p>}
+      {pending && <small>Waiting for AI…</small>}
     <div role="status" style={{ whiteSpace: 'pre-wrap', background: '#e1efe6', borderRadius: 10, marginTop: 12 }}>
       {response && <div style={{ padding: 14 }}>{response.draft?.entity === 'tasks' ? 'Review task' : response.text}
         {response.draft && <>
@@ -154,21 +189,30 @@ export function Gai({ workspace, data, create, kv, children }: {
         </>}
       </div>}
     </div>
-    {(import.meta.env.VITE_GAI_MEMORY === 'true' || (import.meta.env.PROD && import.meta.env.VITE_GAI_MEMORY === undefined)) &&
-      <Memory local={local} choose={choose} workspace={workspace.id} remote={remote} selected={memory} select={selectMemory} pending={pending} />}
-    <Planner local={local} data={data} workspace={workspace.id} />
-    {import.meta.env.VITE_SEARCH_ENABLED === "true" && <WebSearch workspace={workspace.id} />}
-    <p><label><input type="checkbox" disabled={!ready || pending || busy}
-      checked={remember} onChange={e => setRemember(e.target.checked)} /> Save requests and replies on this device while Gai is open</label></p>
-    <p>Save up to 20 exchanges per workspace, including canceled previews. Reuse copies a request for editing.</p>
-    {warning && <p role="alert">{warning}</p>}
-    <details>
-      <summary>Request history ({history.length})</summary>
-      <button disabled={!ready || pending || busy || !history.length} onClick={() => { setResponse(undefined); void store([]); }}>Clear history</button>
-      {[...history].reverse().map((turn, i) => <p key={i}><b>{turn.question}</b><br/>{turn.answer}<br/>
-        <button disabled={pending || busy || !!response?.draft} onClick={() => setInput(turn.question)}>Reuse</button>{' '}
-        <button disabled={pending || busy} onClick={() => void store(history.filter((_, j) => j !== history.length - i - 1))}>Forget</button>
-      </p>)}
-    </details>
+
+    </div>
+    <div hidden={dump} className="composer">
+      {remote && <small>Paid · $3 monthly cap · Sends your message{memory?' and selected note':''}</small>}
+    {available && <label><input type="checkbox" disabled={pending || busy || !!response?.draft}
+      checked={remote} onChange={e => { setSol(false); choose(undefined); selectMemory(undefined); setRemote(e.target.checked); }} /> Use AI once · paid</label>}
+    {available&&remote&&<p><label><input type="checkbox" disabled={pending} checked={sol} onChange={e=>setSol(e.target.checked)}/> Use GPT-6.2 Sol once instead of GPT-6 Luna</label></p>}
+    <form style={{ display: 'flex', gap: 8 }} onSubmit={event => {
+      event.preventDefault();
+      void ask();
+    }}>
+      <input ref={editor} aria-label="Message Gai" placeholder="Message Gai…" maxLength={200} disabled={pending || busy || !!response?.draft}
+        style={{ flex: 1, minWidth: 0, padding: 10 }} value={input} onChange={e => setInput(e.target.value)} />
+      <button disabled={pending || busy || !input.trim() || !!response?.draft}>{remote ? 'Send to AI' : 'Ask'}</button>
+      {pending && <button type="button" onClick={() => {
+        active.current?.abort();
+        active.current = undefined;
+        setPending(false);
+        setSol(false); setRemote(false);
+        selectMemory(undefined);
+        setResponse({ text: 'Canceled. A request already sent may count toward the limit.' });
+      }}>Stop</button>}
+    </form>
+
+    </div>
   </section>;
 }
