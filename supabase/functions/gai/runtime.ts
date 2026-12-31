@@ -1,5 +1,6 @@
+import {verified,protect,financial,organizerInstructions,organizerFormat} from '../_shared/organize.ts';
 type Env = Record<string, string | undefined>;
-type Generate = (prompt: string, tokens: number, signal: AbortSignal, sol: boolean) => Promise<string>;
+type Generate = (prompt: string, tokens: number, signal: AbortSignal, sol: boolean, organize?:boolean) => Promise<string>;
 const uuid = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i;
 const instructions = 'Return JSON only. Either {"text":"answer"} or, only for explicit creation, {"entity":"tasks" or "goals","title":"literal title"}. Never claim execution.';
 const bytes = (s: string) => new TextEncoder().encode(s).length;
@@ -24,12 +25,12 @@ export function cost(sol:boolean, output:number) {
   return Math.ceil((8192*(sol?2500:125) + output*(sol?10000:500))/1000);
 }
 export function responsesProvider(env: Env, send: typeof fetch): Generate {
-  return async (prompt,tokens,signal,sol) => {
+  return async (prompt,tokens,signal,sol,organize) => {
     const res=await send('https://api.openai.com/v1/responses',{
       method:'POST',redirect:'error',signal,
       headers:{Authorization:'Bearer '+env.GAI_KEY,'Content-Type':'application/json'},
       body:JSON.stringify({model:sol?'gpt-6.2-sol':'gpt-6-luna',store:false,service_tier:'default',
-        max_output_tokens:tokens,input:prompt,instructions}),
+        max_output_tokens:tokens,input:prompt,instructions:organize?organizerInstructions:instructions,...(organize?{text:{format:organizerFormat}}:{})}),
     });
     if(!res.ok)throw Error();
     const body=await res.json();
@@ -62,8 +63,11 @@ export function handler(env: Env, send = fetch, generate = responsesProvider(env
     const size = Number(req.headers.get('content-length'));
     if (!size || size > 8192) return respond(413);
     const body = await req.json().catch(() => null);
+    const organize=body?.organize===true;
+    if(organize && (typeof body.message!=='string'||protect(body.message)||typeof body.finance!=='boolean'||
+        (financial(body.message)&&!body.finance)||bytes(organizerInstructions)+bytes(body.message)+bytes(JSON.stringify(organizerFormat))>input)) return respond(400);
     if (!body || (Object.prototype.hasOwnProperty.call(body,'sol') && body.sol!==true) ||
-        Object.keys(body).filter(k=>k!=='sol').sort().join(',') !== (body.memory ? 'memory,message,rid,workspace' : 'message,rid,workspace') ||
+        Object.keys(body).filter(k=>k!=='sol').sort().join(',') !== (organize?'finance,message,organize,rid,workspace':body.memory ? 'memory,message,rid,workspace' : 'message,rid,workspace') ||
         (body.memory && (typeof body.memory !== 'string' || !uuid.test(body.memory))) ||
         typeof body.message !== 'string' || !body.message.trim() ||
         bytes(instructions) + bytes(body.message) > input ||
@@ -103,9 +107,9 @@ export function handler(env: Env, send = fetch, generate = responsesProvider(env
       const result = await reservation.json();
       if (result !== 'reserved') return respond(result === 'forbidden' ? 403 : result === 'duplicate' ? 409 : 429);
       signal.throwIfAborted();
-      const raw = await generate(prompt, output, signal,body.sol===true);
+      const raw = await generate(prompt, output, signal,body.sol===true,organize);
       signal.throwIfAborted();
-      return respond(200, parseReply(raw));
+      return respond(200, organize?verified(JSON.parse(raw),body.message,body.finance):parseReply(raw));
     } catch { return respond(502); }
   };
 }

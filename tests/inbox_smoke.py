@@ -3,6 +3,7 @@ import os
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright,expect
 writes=[]
+ai_calls=[]
 unexpected=[]
 spaces=[dict(id='one',owner_id='fixture',name='Personal',kind='personal'),
         dict(id='two',owner_id='fixture',name='Studies',kind='academic'),
@@ -12,6 +13,12 @@ def handle(r):
     if url.netloc=='127.0.0.1:4174':
         return r.continue_()
     if url.netloc=='fixture.invalid':
+        if url.path.endswith('/functions/v1/gai') and os.getenv('TEST_ORGANIZE'):
+            body=r.request.post_data_json
+            ai_calls.append(body)
+            if len(ai_calls)==1:
+                return r.fulfill(json={'items':[dict(kind='Task',quote='invented',destination='other')]})
+            return r.fulfill(json={'items':[dict(kind='Task',quote='Pack maps tomorrow'),dict(kind='Expense',quote='I spent GHS 8 today'),dict(kind='Idea',quote='Start a club')]})
         if url.path.endswith('ensure_default_workspaces'):
             return r.fulfill(json=spaces)
         if url.path.endswith('apply_mutation'):
@@ -39,6 +46,46 @@ with sync_playwright() as pw:
         p.get_by_role('button',name=name,exact=True).click()
     click('Gai')
     text=p.get_by_label('Brain dump')
+    if os.getenv('TEST_ORGANIZE'):
+        text.fill('Transaction ID: 1234567890')
+        click('Organize with AI')
+        expect(p.locator('.organizer')).to_contain_text('Possible private')
+        click('Cancel')
+        message='Pack maps tomorrow\nI spent GHS 8 today\nStart a club'
+        text.fill(message)
+        click('Organize with AI')
+        expect(p.locator('.organizer blockquote')).to_have_text(message)
+        click('Cancel')
+        assert not ai_calls
+        for n in range(2):
+            click('Organize with AI')
+            p.get_by_label('I checked this text',exact=False).check()
+            expect(p.get_by_role('button',name='Send once to Luna')).to_be_disabled()
+            p.get_by_label('I also approve',exact=False).check()
+            if not n:
+                p.get_by_label('Use Sol once',exact=False).check()
+                click('Send once to Sol')
+                expect(text).to_have_value(message)
+                expect(p.locator('.captureBox [role=alert]')).to_contain_text('safely organize')
+            else:
+                if os.getenv('PREVIEW_DIR'):
+                    p.screenshot(path=os.path.join(os.environ['PREVIEW_DIR'],'organize.png'))
+                click('Send once to Luna')
+        proposals=p.locator('.proposal')
+        expect(proposals).to_have_count(3)
+        assert len(ai_calls)==2 and ai_calls[0]['sol'] and not writes
+        assert set(ai_calls[1])=={'message','workspace','rid','finance','organize'} and ai_calls[1]['message']==message
+        expect(proposals.first.get_by_label('Item workspace')).to_have_value('')
+        expect(proposals.nth(1).get_by_label('Item workspace')).to_have_value('one')
+        expect(proposals.last).to_contain_text('Session only')
+        p.once('dialog',lambda d:d.accept())
+        proposals.first.get_by_label('Item workspace').select_option('two')
+        expect(proposals.first.get_by_role('checkbox')).not_to_be_checked()
+        assert not writes
+        p.once('dialog',lambda d:d.accept())
+        click('Discard all')
+    else:
+        expect(p.get_by_role('button',name='Organize with AI')).to_have_count(0)
     text.fill('Task: Pack the trail map tomorrow\nEvent: Meet the group tomorrow 08:00\nIdea: Start a walking club')
     text.blur()
     p.evaluate('document.fonts.ready')

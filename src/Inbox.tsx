@@ -1,3 +1,4 @@
+import {Organize} from './Organize';
 import { useState, useRef, useEffect } from 'react';
 import {
   split,
@@ -15,6 +16,7 @@ import { localDay } from './lib/planner';
 import { dayInZone } from './lib/dates';
 
 type Props = {
+  uid:string;
   ws: string;
   owned: Workspace[];
   batch: Batch;
@@ -26,7 +28,7 @@ type Props = {
   kv: KV;
 };
 
-export function Inbox({ ws, owned, batch, change, move, data, submit, handoff, kv }: Props) {
+export function Inbox({ uid,ws, owned, batch, change, move, data, submit, handoff, kv }: Props) {
   const { text, items } = batch;
   const [notice, say] = useState('');
   const busy = batch.busy ?? false;
@@ -93,7 +95,7 @@ export function Inbox({ ws, owned, batch, change, move, data, submit, handoff, k
   return (
     <section className="captureBox">
       <h2>Brain dump</h2>
-      <p>What’s on your mind? Type or dictate with your keyboard, one item per line.</p>
+      <p>Type or dictate with your keyboard. Use one item per line for local review.</p>
       {owner && owned.length > 1 && (
         <label>
           Default for new lines
@@ -138,6 +140,10 @@ export function Inbox({ ws, owned, batch, change, move, data, submit, handoff, k
         </button>
         <small>Local only · clears on reload</small>
       </div>
+      {import.meta.env.VITE_GAI_ENABLED==='true'&&owner&&!busy&&<Organize uid={uid} ws={ws} text={text} space={20-items.length} accept={suggestions=>{
+        change({...batch,text:'',items:[...items,...suggestions.map(i=>({...i,destination:'',suggested:true}))]});
+        say('AI suggestions only. Check each phrase and choose its workspace. Nothing queued.');
+      }}/>}
       <details className="guide">
         <summary>What can I capture?</summary>
         <p>
@@ -170,6 +176,7 @@ export function Inbox({ ws, owned, batch, change, move, data, submit, handoff, k
             const links = i.kind === 'Project' ? data.goals : data.projects;
             return (
               <section className="proposal" key={i.id} aria-label={'Item ' + (index + 1)}>
+                {i.suggested&&<small>AI suggestion · Check before saving</small>}
                 <div className="inboxActions">
                   <select
                     aria-label="Type"
@@ -254,7 +261,7 @@ export function Inbox({ ws, owned, batch, change, move, data, submit, handoff, k
                     </button>
                   )}
                 {!['Review', 'Idea', 'Thought'].includes(i.kind) && (
-                  <details key={i.kind} open={money || i.kind === 'Milestone'}>
+                  <details key={i.kind} open={i.suggested || money || i.kind === 'Milestone'}>
                     <summary>Edit details</summary>
                     <div className="fields">
                       {(['Task', 'Goal', 'Event'].includes(i.kind) || money) && (
@@ -351,7 +358,7 @@ export function Inbox({ ws, owned, batch, change, move, data, submit, handoff, k
                   <small>
                     {['Review', 'Thought', 'Idea'].includes(i.kind)
                       ? 'Session only. Choose a supported type to save.'
-                      : 'Check title, date and required fields.'}
+                      : !target?'Choose a workspace to continue.':'Check title, date and required fields.'}
                   </small>
                 )}
               </section>

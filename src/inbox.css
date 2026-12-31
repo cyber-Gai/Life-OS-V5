@@ -212,3 +212,26 @@
   border: 0;
   background: transparent;
 }
+.organizer {
+  color: inherit;
+  background: #fffefa;
+  width: min(440px, 93vw);
+  padding: 20px;
+  border: 0;
+  border-radius: 18px;
+  max-height: 87dvh;
+  overflow-y: auto;
+}
+.organizer::backdrop { background: #103f3d88 }
+.organizer blockquote {
+  margin: 16px 0;
+  padding: 12px;
+  background: #eef4ec;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-left: 3px solid var(--green);
+}
+.organizer label { display:flex; align-items:flex-start; gap:10px; padding:9px 0; font-size:15px }
+.organizer input[type=checkbox] { flex:none; width:20px; height:20px; accent-color:var(--green) }
+.organizer p { font-size:14px; line-height:1.5 }
+.organizer .link { margin-inline-start: 16px; min-height: 44px }

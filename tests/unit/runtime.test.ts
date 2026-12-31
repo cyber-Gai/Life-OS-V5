@@ -106,3 +106,38 @@ it('fails closed for missing or different owner before reserving',async()=>{
     expect(send).toHaveBeenCalledTimes(1);
   }
 });
+
+const ai={...env,GAI_INPUT_BYTES:'4096',GAI_OUTPUT_TOKENS:'512'};
+const organize={message:'Buy seeds tomorrow\nI spent GHS 12 today',organize:true,finance:true};
+const fakeSorted={items:[{kind:'Task',quote:'Buy seeds tomorrow'},{kind:'Expense',quote:'I spent GHS 12 today'}]};
+it.each([false,true])('uses strict Responses proposal schema with Sol=%s',async sol=>{
+ const send=mock();
+ send.mockResolvedValueOnce(Response.json({id})).mockResolvedValueOnce(Response.json('reserved')).mockResolvedValueOnce(Response.json({status:'completed',output:[{type:'reasoning'},{type:'message',content:[{type:'output_text',text:JSON.stringify(fakeSorted)}]}]}));
+ const res=await handler(ai,send)(request({...organize,...(sol?{sol}: {})}));
+ expect(await res.json()).toEqual(fakeSorted);
+ const body=(n:number)=>JSON.parse(String(send.mock.calls[n][1]?.body));
+ expect(body(1).charge).toBe(sol?25600:1280);
+ expect(body(2)).toMatchObject({model:sol?'gpt-6.2-sol':'gpt-6-luna',store:false,service_tier:'default',max_output_tokens:512,input:organize.message,text:{format:{strict:true,type:'json_schema',schema:{additionalProperties:false}}}});
+ expect(body(2).tools).toBeUndefined();
+ expect(send).toHaveBeenCalledTimes(3);
+});
+it('blocks sensitive text, unrelated context and missing financial consent before transport',async()=>{
+ const send=mock();
+ for(const edit of [{finance:false},{memory:crypto.randomUUID()},{items:[]},{message:'OTP 1234'},{message:'Payment received for GHS 10'},{message:'name@example.invalid'},{message:'x'.repeat(901)}])
+ expect((await handler(ai,send)(request({...organize,...edit}))).status).toBe(400);
+ expect(send).not.toHaveBeenCalled();
+});
+it('rejects refusal, incomplete generation and provider timeout without retry',async()=>{
+ for(const reply of [{status:'completed',output:[{type:'message',content:[{type:'refusal',refusal:'no'}]}]},{status:'incomplete'},null]){
+ const send=mock().mockResolvedValueOnce(Response.json({id})).mockResolvedValueOnce(Response.json('reserved'));
+ if(reply)send.mockResolvedValueOnce(Response.json(reply));else send.mockRejectedValueOnce(new DOMException('fixture','TimeoutError'));
+ expect((await handler(ai,send)(request(organize))).status).toBe(502);
+ expect(send).toHaveBeenCalledTimes(3);
+ }
+});
+it('rejects ungrounded proposals and attempted target injection at the edge',async()=>{
+ for(const edit of [{quote:'Buy seeds today'},{amount:1},{workspace:id},{kind:'delete'},{quote:'Buy seeds tomorrow and tomorrow'}]){
+ const generate=async()=>JSON.stringify({items:[{...fakeSorted.items[0],...edit},fakeSorted.items[1]]});
+ expect((await handler(ai,mock(),generate)(request(organize))).status).toBe(502);
+ }
+});

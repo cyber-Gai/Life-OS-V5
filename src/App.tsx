@@ -296,7 +296,7 @@ function Home({ session }: { session: Session }) {
         }} />}
       {tab === 'mail' && workspace && <Mail key={ws} workspace={ws} />}
       {tab === 'gai' && workspace && loaded===ws && <Gai key={ws} workspace={workspace} data={data} kv={kv} create={act.create}>
-        <Inbox {...{ws,owned,batch,change,data,kv}} move={(next,id)=>{
+        <Inbox {...{ws,owned,batch,change,data,kv,uid}} move={(next,id)=>{
           if(!owned.some(w=>w.id===next)||next===ws)return;
           const dest=batches[next]??blank;
           const item=batch.items.find(i=>i.id===id);
