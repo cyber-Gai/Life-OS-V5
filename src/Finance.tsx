@@ -1,3 +1,4 @@
+import {Receipts} from './Receipts';
 import type {MoneyDraft} from './lib/inbox';
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from './lib/supabase';
@@ -21,6 +22,7 @@ type Post = {
 };
 
 export function Finance({ ws, uid,draft,finish }: { ws: string; uid: string; draft?:MoneyDraft; finish:(id:string)=>void }) {
+  const [receipt,markReceipt]=useState(false);
   const [rows, setRows] = useState<Entry[]>();
   const [weekly, setWeekly] = useState(false);
   const [offset, setOffset] = useState(0);
@@ -138,12 +140,16 @@ export function Finance({ ws, uid,draft,finish }: { ws: string; uid: string; dra
         setProblem('Reconnect with the same account before confirming.');
         return;
       }
-      sessionStorage.setItem(marker, review.op);
+      if(!receipt)sessionStorage.setItem(marker, review.op);
       const { data, error } = await supabase.rpc('finance_post', review);
       if (error && ['23505', '23514', 'P0001', '22007', '22008'].includes(error.code)) {
-        if (error.message === 'operation mismatch') throw Error();
+        if (error.message === 'operation mismatch') {
+          if(receipt){dialog.current?.close();await load();say('Reference conflict. Check the existing journal entry.');return}
+          throw Error();
+        }
         sessionStorage.removeItem(marker);
         lock(false);
+        if(receipt){dialog.current?.close();say('Receipt rejected. Refresh and review the account details.');return}
         setReview(undefined);
         setProblem('Entry rejected. Check names, dates and account choices, or refresh the journal.');
         return;
@@ -176,6 +182,11 @@ export function Finance({ ws, uid,draft,finish }: { ws: string; uid: string; dra
         </button>
       </div>
       <div role="status">{message}</div>
+      <Receipts rows={rows} review={entry=>{
+        if(!rows||active.current||rows.some(x=>x.id===entry.op))return;
+        if(sessionStorage.getItem(marker)&&sessionStorage.getItem(marker)!==entry.op){say('Check the previous save before recording a receipt.');return}
+        open(entry.action);markReceipt(true);setReview({...entry,ws});
+      }}/>
       {rows && (
         <>
           <div className="hero">
@@ -333,6 +344,7 @@ export function Finance({ ws, uid,draft,finish }: { ws: string; uid: string; dra
           if (active.current) e.preventDefault();
         }}
         onClose={() => {
+          markReceipt(false);
           fromInbox(undefined);
           edit(undefined);
           setReview(undefined);
@@ -340,7 +352,7 @@ export function Finance({ ws, uid,draft,finish }: { ws: string; uid: string; dra
         }}
       >
         <h2 id="finance-title">{review ? 'Review entry' : kind && kinds[kind]}</h2>
-        {kind && (
+        {kind && !receipt && (
           <form
             hidden={!!review}
             onSubmit={(e) => {
@@ -458,7 +470,7 @@ export function Finance({ ws, uid,draft,finish }: { ws: string; uid: string; dra
               {uncertain ? 'Retry entry' : 'Confirm entry'}
             </button>
             {!uncertain && (
-              <button disabled={pending} onClick={() => setReview(undefined)}>
+              <button disabled={pending} onClick={() => receipt?dialog.current?.close():setReview(undefined)}>
                 Edit
               </button>
             )}

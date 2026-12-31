@@ -187,3 +187,10 @@
     display: none;
   }
 }
+.finance .receipts {margin:12px 0 16px; padding:0 16px; border:1px solid #c9d7cf; border-radius:16px; background:#fffefa}
+.receipts summary {padding:14px 0; font-weight:650; cursor:pointer; color:var(--green)}
+.receipts article {padding:16px 0; border-top:1px solid #c9d7cf}
+.receipts p,.receipts small {font-size:14px;line-height:1.5}
+.receipts label {display:grid;gap:6px;margin-bottom:12px;font-size:14px;font-weight:600}
+.receipts select,.receipts textarea {width:100%;min-width:0;font-size:16px}
+.receipts button {margin:4px 6px 4px 0}
