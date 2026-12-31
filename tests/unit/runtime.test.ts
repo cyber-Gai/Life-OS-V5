@@ -3,8 +3,8 @@ import { handler, parseReply } from '../../supabase/functions/gai/runtime';
 
 const env = {
   GAI_ENABLED:'true', GAI_ORIGIN:'https://app.invalid', GAI_INPUT_BYTES:'600', GAI_OUTPUT_TOKENS:'100',
-  GAI_CONTEXT_TOKENS:'1000', GAI_INPUT_NANOS:'18', GAI_OUTPUT_NANOS:'20', GAI_DAILY_CALLS:'5', GAI_USER_MICROS:'80', GAI_GLOBAL_MICROS:'200',
-  GAI_KEY:'fixture', GAI_CHAT_URL:'https://fake.invalid/chat', GAI_MODEL:'fake',
+  GAI_PROVIDER:'openai-responses', GAI_DAILY_CALLS:'5', GAI_USER_MICROS:'50000', GAI_GLOBAL_MICROS:'3000000',
+  GAI_KEY:'fixture',
   SUPABASE_URL:'https://fixture.invalid', SUPABASE_ANON_KEY:'fixture', SUPABASE_SERVICE_ROLE_KEY:'fixture',
 };
 const id = crypto.randomUUID();
@@ -17,7 +17,7 @@ function mock(result = 'reserved', valid = true) {
   return vi.fn(async (url: Parameters<typeof fetch>[0], init?: RequestInit) => {
     if (String(url).endsWith('/user')) return Response.json({ id }, { status:valid ? 200 : 401 });
     if (String(url).endsWith('/reserve_gai')) return Response.json(result);
-    return Response.json({ choices:[{ message:{ content:'{"text":"FAKE PROVIDER"}' } }] });
+    return Response.json({ status:'completed',output:[{type:'message',content:[{type:'output_text',text:'{"text":"FAKE PROVIDER"}'}]}] });
   });
 }
 it('fails closed before any network calls', async () => {
@@ -41,9 +41,8 @@ it('uses verified identity, configured caps and only prompt content with the fak
   const send = mock();
   expect(await (await handler(env,send)(request())).json()).toEqual({ text:'FAKE PROVIDER' });
   const body = (i:number) => JSON.parse(String(send.mock.calls[i][1]?.body));
-  expect(body(1)).toMatchObject({ actor_id:id, charge:20, daily_calls:5, user_cap:80, global_cap:200 });
-  expect(body(2).max_tokens).toBe(100);
-  expect(body(2).messages[1]).toEqual({ role:'user',content:'test' });
+  expect(body(1)).toMatchObject({ actor_id:id, charge:870, daily_calls:5, user_cap:50000, global_cap:96774 });
+  expect(body(2)).toMatchObject({model:'gpt-6-luna',max_output_tokens:100,input:'test',store:false,service_tier:'default'});
   expect(JSON.stringify(body(2))).not.toContain(id);
 });
 it('allows only title-only proposals', () => {
@@ -84,4 +83,19 @@ it('resolves the chosen revision using caller permissions and denies stale memor
   send.mockResolvedValueOnce(user()).mockResolvedValueOnce(Response.json([{note:'Prefer mornings'}]));
   expect((await run(request({workspace,memory}))).ok).toBe(true);
   expect(JSON.parse(generate.mock.calls[0][0])).toEqual({backgroundOnly:'Prefer mornings',message:'test'});
+});
+
+it('requires explicit Sol, never accepts price overrides and caps every month',async()=>{
+  const send=mock();
+  const run=handler(env,send);
+  for(const body of [{sol:'true'},{model:'sol'},{global_cap:10000000}])expect((await run(request(body))).status).toBe(400);
+  expect(send).not.toHaveBeenCalled();
+  expect((await run(request({sol:true}))).status).toBe(200);
+  const reservation=JSON.parse(String(send.mock.calls[1][1]?.body));
+  expect(reservation.charge).toBe(17384);
+  expect(reservation.global_cap*31).toBeLessThanOrEqual(3000000);
+  const sent=JSON.parse(String(send.mock.calls[2][1]?.body));
+  expect(sent.model).toBe('gpt-6.2-sol');
+  expect(sent.reasoning).toBeUndefined();
+  expect(sent.tools).toBeUndefined();
 });

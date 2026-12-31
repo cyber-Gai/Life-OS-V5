@@ -47,8 +47,10 @@ with sync_playwright() as pw:
         page.set_viewport_size(dict(width=width,height=height))
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         nav = page.get_by_role('navigation')
-        names = ['Goals','Gai','Tasks'] if width <= 920 else ['Goals','Tasks','Gai']
-        expect(nav.get_by_role('button')).to_have_text(names)
+        names = ['Today','Plan','Gai','Money','Life'] if width <= 920 else ['Goals','Tasks','Gai']
+        expect(nav.get_by_role('button')).to_have_count(len(names))
+        for i,name in enumerate(names):
+            expect(nav.get_by_role('button').nth(i)).to_have_accessible_name(name)
         if width > 920:
             assert nav.bounding_box()['y'] < 80
             continue
@@ -63,17 +65,18 @@ with sync_playwright() as pw:
         assert page.evaluate('scrollY > 0') and nav.bounding_box() == original
         last = page.get_by_text('Add standalone project').bounding_box()
         assert last['y'] + last['height'] < owl['y']
-        for name in ['Gai','Tasks','Goals']:
+        for name in ['Gai','Life','Money','Today','Plan']:
             tab = nav.get_by_role('button',name=name,exact=True)
             tab.click()
             expect(tab).to_have_attribute('aria-pressed','true')
             assert page.evaluate('scrollY === 0')
             assert nav.bounding_box() == original
-            if name == 'Tasks':
+            if name == 'Plan':
                 page.get_by_placeholder('Add a task').focus()
                 expect(nav).to_be_hidden()
                 page.get_by_placeholder('Add a task').blur()
                 expect(nav).to_be_visible()
+                page.get_by_role('button',name='Goals & projects').click()
     page.get_by_label('Account',exact=True).click()
     page.keyboard.press('Escape')
     expect(page.get_by_text('Sign out',exact=True)).to_be_hidden()

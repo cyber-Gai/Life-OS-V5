@@ -1,3 +1,4 @@
+import type {MoneyDraft} from './lib/inbox';
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from './lib/supabase';
 import { dayInZone } from './lib/dates';
@@ -19,7 +20,7 @@ type Post = {
   target: string | null;
 };
 
-export function Finance({ ws, uid }: { ws: string; uid: string }) {
+export function Finance({ ws, uid,draft,finish }: { ws: string; uid: string; draft?:MoneyDraft; finish:(id:string)=>void }) {
   const [rows, setRows] = useState<Entry[]>();
   const [weekly, setWeekly] = useState(false);
   const [offset, setOffset] = useState(0);
@@ -86,6 +87,7 @@ export function Finance({ ws, uid }: { ws: string; uid: string }) {
   const name = (id: string | null) => (id ? names.get(id) : 'Uncategorized');
   const [from, to] = period(today(), weekly, offset);
   const { income, expense, net, spend, balance, voided } = totals(rows ?? [], from, to);
+  const [source,fromInbox]=useState<MoneyDraft>();
   const [problem, setProblem] = useState('');
   function open(action: Kind, original?: Entry) {
     setTarget(original);
@@ -111,7 +113,7 @@ export function Finance({ ws, uid }: { ws: string; uid: string }) {
       if (['void', 'account', 'adjust', 'category'].includes(kind) && !value('title'))
         throw Error('Enter a name or reason.');
       setReview({
-        op: sessionStorage.getItem(marker) ?? crypto.randomUUID(),
+        op: sessionStorage.getItem(marker) ?? source?.id ?? crypto.randomUUID(),
         ws,
         action: kind,
         minor: String(amount),
@@ -147,6 +149,7 @@ export function Finance({ ws, uid }: { ws: string; uid: string }) {
         return;
       }
       if (error || data !== review.op) throw Error();
+      if(source)finish(source.id);
       dialog.current?.close();
       await load();
     } catch {
@@ -180,6 +183,10 @@ export function Finance({ ws, uid }: { ws: string; uid: string }) {
             <h2>{money(balance)}</h2>
             <small>All accounts · {refreshed} GMT</small>
           </div>
+          {draft && <section className="handoff">
+            <h3>From Gai · Draft only</h3><p>{draft.kind} · GHS {draft.amount} · {draft.title}</p>
+            {accounts.length?<button onClick={()=>{fromInbox(draft);open(draft.kind)}}>Choose account and review</button>:<p>Add an account first. This draft stays in your session inbox.</p>}
+          </section>}
           <div className="moneyActions">
             {accounts.length > 0 && (
               <button className="primary" onClick={() => open('expense')}>
@@ -326,6 +333,7 @@ export function Finance({ ws, uid }: { ws: string; uid: string }) {
           if (active.current) e.preventDefault();
         }}
         onClose={() => {
+          fromInbox(undefined);
           edit(undefined);
           setReview(undefined);
           if (uncertain || !navigator.onLine) void load();
@@ -355,7 +363,8 @@ export function Finance({ ws, uid }: { ws: string; uid: string }) {
             {entry && (
               <label>
                 Account
-                <select required name="src">
+                <select required name="src" defaultValue={source?'':undefined}>
+                  {source&&<option value="">Choose account</option>}
                   {accountsList}
                 </select>
               </label>
@@ -387,6 +396,7 @@ export function Finance({ ws, uid }: { ws: string; uid: string }) {
                 {kind === 'account' ? 'Opening balance' : kind === 'adjust' ? 'Signed change' : 'Amount'}{' '}
                 (GHS)
                 <input
+                  defaultValue={source?.amount}
                   name="amount"
                   required
                   inputMode={signed ? 'text' : 'decimal'}
@@ -408,7 +418,7 @@ export function Finance({ ws, uid }: { ws: string; uid: string }) {
                   required
                   min="1900-01-01"
                   max={today()}
-                  defaultValue={today()}
+                  defaultValue={source?.day??today()}
                 />
               </label>
             )}
@@ -418,7 +428,7 @@ export function Finance({ ws, uid }: { ws: string; uid: string }) {
                 : kind === 'adjust' || kind === 'void'
                   ? 'Reason'
                   : 'Note (optional)'}
-              <input name="title" maxLength={100} required={!entry || kind === 'adjust'} />
+              <input defaultValue={source?.title} name="title" maxLength={100} required={!entry || kind === 'adjust'} />
             </label>
             <button className="primary">Review</button>
           </form>

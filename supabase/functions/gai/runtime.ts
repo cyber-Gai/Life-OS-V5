@@ -1,5 +1,5 @@
 type Env = Record<string, string | undefined>;
-type Generate = (prompt: string, tokens: number, signal: AbortSignal) => Promise<string>;
+type Generate = (prompt: string, tokens: number, signal: AbortSignal, sol: boolean) => Promise<string>;
 const uuid = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i;
 const instructions = 'Return JSON only. Either {"text":"answer"} or, only for explicit creation, {"entity":"tasks" or "goals","title":"literal title"}. Never claim execution.';
 const bytes = (s: string) => new TextEncoder().encode(s).length;
@@ -17,24 +17,31 @@ export function parseReply(raw: string) {
     draft: { entity, title: title.trim() } };
 }
 
-export function chatProvider(env: Env, send: typeof fetch): Generate {
-  return async (prompt, tokens, signal) => {
-    const url = new URL(env.GAI_CHAT_URL!);
-    if (url.protocol !== 'https:' || url.username || url.password || url.search) throw Error();
-    const res = await send(url, {
-      method: 'POST', redirect: 'error', signal,
-      headers: { Authorization: 'Bearer ' + env.GAI_KEY, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: env.GAI_MODEL, max_tokens: tokens, n: 1,
-        messages: [{ role: 'system', content: instructions }, { role: 'user', content: prompt }] }),
+// Standard text only. Reserve 4096 input bytes plus 4096 tokens for fixed framing.
+// Nanodollars per token; 96,774 microdollars per UTC day x 31 <= $3.
+export function cost(sol:boolean, output:number) {
+  return Math.ceil((8192*(sol?2000:100) + output*(sol?10000:500))/1000);
+}
+export function responsesProvider(env: Env, send: typeof fetch): Generate {
+  return async (prompt,tokens,signal,sol) => {
+    const res=await send('https://api.openai.com/v1/responses',{
+      method:'POST',redirect:'error',signal,
+      headers:{Authorization:'Bearer '+env.GAI_KEY,'Content-Type':'application/json'},
+      body:JSON.stringify({model:sol?'gpt-6.2-sol':'gpt-6-luna',store:false,service_tier:'default',
+        max_output_tokens:tokens,input:prompt,instructions}),
     });
-    if (!res.ok) throw Error();
-    const message = (await res.json()).choices[0].message;
-    if (message.tool_calls || message.function_call || typeof message.content !== 'string') throw Error();
-    return message.content;
+    if(!res.ok)throw Error();
+    const body=await res.json();
+    if(body.status!=='completed'||!Array.isArray(body.output))throw Error();
+    const messages=body.output.filter((v:{type:string})=>v.type!=='reasoning');
+    const parts=messages[0]?.content;
+    if(messages.length!==1||messages[0].type!=='message'||parts?.length!==1||
+      parts[0].type!=='output_text'||typeof parts[0].text!=='string')throw Error();
+    return parts[0].text;
   };
 }
 
-export function handler(env: Env, send = fetch, generate = chatProvider(env, send)) {
+export function handler(env: Env, send = fetch, generate = responsesProvider(env, send)) {
   return async (req: Request) => {
     const respond = (status: number, body: unknown = {}) => Response.json(body, { status, headers: {
       'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': env.GAI_ORIGIN || 'null',
@@ -46,25 +53,21 @@ export function handler(env: Env, send = fetch, generate = chatProvider(env, sen
     if (req.method !== 'POST') return respond(405);
     const auth = req.headers.get('authorization');
     if (!auth || !/^Bearer \S+$/.test(auth)) return respond(401);
-    const [input, output, context, inputRate, outputRate, daily_calls, user_cap, global_cap] =
-      ['INPUT_BYTES','OUTPUT_TOKENS','CONTEXT_TOKENS','INPUT_NANOS','OUTPUT_NANOS','DAILY_CALLS','USER_MICROS','GLOBAL_MICROS']
-        .map(k => Number(env['GAI_' + k]));
-    // Reserve the entire pinned model context to include chat framing and tokenizer overhead.
-    const nanos = context * inputRate + output * outputRate;
-    const charge = Math.ceil(nanos / 1000);
-    if (!Number.isSafeInteger(nanos) || context < output ||
-      ![input,output,context,inputRate,outputRate,charge,daily_calls,user_cap,global_cap].every(n => Number.isSafeInteger(n) && n > 0)
-      || input > 4096 || output > 512 || daily_calls > 10000 ||
-      !env.GAI_MODEL || !env.GAI_CHAT_URL || !env.GAI_KEY || !env.SUPABASE_URL ||
-      !env.SUPABASE_ANON_KEY || !env.SUPABASE_SERVICE_ROLE_KEY) return respond(503);
+    const [input, output, daily_calls, user_cap, global_cap] =
+      ['INPUT_BYTES','OUTPUT_TOKENS','DAILY_CALLS','USER_MICROS','GLOBAL_MICROS'].map(k=>Number(env['GAI_'+k]));
+    if (![input,output,daily_calls,user_cap,global_cap].every(n=>Number.isSafeInteger(n)&&n>0)
+      || input>4096 || output>512 || daily_calls>10000 || env.GAI_PROVIDER!=='openai-responses' ||
+      !env.GAI_KEY || !env.SUPABASE_URL || !env.SUPABASE_ANON_KEY || !env.SUPABASE_SERVICE_ROLE_KEY) return respond(503);
     const size = Number(req.headers.get('content-length'));
     if (!size || size > 8192) return respond(413);
     const body = await req.json().catch(() => null);
-    if (!body || Object.keys(body).sort().join(',') !== (body.memory ? 'memory,message,rid,workspace' : 'message,rid,workspace') ||
+    if (!body || (Object.prototype.hasOwnProperty.call(body,'sol') && body.sol!==true) ||
+        Object.keys(body).filter(k=>k!=='sol').sort().join(',') !== (body.memory ? 'memory,message,rid,workspace' : 'message,rid,workspace') ||
         (body.memory && (typeof body.memory !== 'string' || !uuid.test(body.memory))) ||
         typeof body.message !== 'string' || !body.message.trim() ||
         bytes(instructions) + bytes(body.message) > input ||
         ![body.rid,body.workspace].every(id => typeof id === 'string' && uuid.test(id))) return respond(400);
+    const charge=cost(body.sol===true,output);
     const signal = AbortSignal.any([req.signal, AbortSignal.timeout(20000)]);
     try {
       signal.throwIfAborted();
@@ -92,13 +95,13 @@ export function handler(env: Env, send = fetch, generate = chatProvider(env, sen
         method: 'POST', signal, redirect: 'error',
         headers: { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
         body: JSON.stringify({ actor_id, workspace: body.workspace, rid: body.rid,
-          charge, daily_calls, user_cap, global_cap }),
+          charge, daily_calls, user_cap, global_cap:Math.min(96774,global_cap) }),
       });
       if (!reservation.ok) return respond(503);
       const result = await reservation.json();
       if (result !== 'reserved') return respond(result === 'forbidden' ? 403 : result === 'duplicate' ? 409 : 429);
       signal.throwIfAborted();
-      const raw = await generate(prompt, output, signal);
+      const raw = await generate(prompt, output, signal,body.sol===true);
       signal.throwIfAborted();
       return respond(200, parseReply(raw));
     } catch { return respond(502); }

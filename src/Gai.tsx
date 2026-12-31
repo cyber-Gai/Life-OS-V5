@@ -15,7 +15,8 @@ import { supabase } from './lib/supabase';
 const available = import.meta.env.VITE_GAI_ENABLED === 'true';
 type Turn = { question: string; answer: string };
 
-export function Gai({ workspace, data, create, kv }: {
+export function Gai({ workspace, data, create, kv, children }: {
+  children?:React.ReactNode;
   workspace: Workspace; data: Data; create: Actions['create']; kv: KV;
 }) {
   const key = 'gai:v1:' + workspace.id;
@@ -31,6 +32,7 @@ export function Gai({ workspace, data, create, kv }: {
   const [local,choose] = useState<Preference>();
   const confirming = useRef(false);
   const [memory, selectMemory] = useState<string>();
+  const [sol,setSol]=useState(false);
   const [remote, setRemote] = useState(false);
   const [pending, setPending] = useState(false);
   const active = useRef<AbortController>();
@@ -47,7 +49,7 @@ export function Gai({ workspace, data, create, kv }: {
       let result: Reply;
       if (remote && available) {
         const { data: answer, error } = await supabase.functions.invoke('gai', {
-          body: { workspace: workspace.id, message: input, rid: crypto.randomUUID(), ...(memory ? {memory} : {}) },
+          body: { workspace: workspace.id, message: input, rid: crypto.randomUUID(), ...(sol?{sol:true}:{}), ...(memory ? {memory} : {}) },
           signal: controller.signal,
         });
         if (error || typeof answer?.text !== 'string') throw Error();
@@ -66,7 +68,7 @@ export function Gai({ workspace, data, create, kv }: {
       if (active.current === controller) {
         active.current = undefined;
         setPending(false);
-        setRemote(false);
+        setSol(false); setRemote(false);
         selectMemory(undefined);
       }
     }
@@ -105,11 +107,14 @@ export function Gai({ workspace, data, create, kv }: {
   }
 
   return <section className="gai">
-    <header><Owl/><div><h1>Gai</h1><strong>{remote ? 'AI request' : 'Local planner · No AI connection'}</strong></div></header>
+    <header className="gaiIntro"><Owl/><div><h1>Gai</h1><strong>{remote ? 'AI request' : 'Local planner · No AI connection'}</strong></div></header>
+    {children}
+    <h3>Ask Gai</h3>
     <p>{remote ? 'The model receives your message and only the saved note you explicitly select below.'
       : 'Try “what’s open?”, “add task Buy milk tomorrow” or “create goal Run 5 km”.'}</p>
     {available && <label><input type="checkbox" disabled={pending || busy || !!response?.draft}
-      checked={remote} onChange={e => { choose(undefined); selectMemory(undefined); setRemote(e.target.checked); }} /> Use AI for the next message only</label>}
+      checked={remote} onChange={e => { setSol(false); choose(undefined); selectMemory(undefined); setRemote(e.target.checked); }} /> Use AI for the next message only</label>}
+    {available&&remote&&<p><label><input type="checkbox" disabled={pending} checked={sol} onChange={e=>setSol(e.target.checked)}/> Use GPT-6.2 Sol once instead of GPT-6 Luna</label></p>}
     <form style={{ display: 'flex', gap: 8 }} onSubmit={event => {
       event.preventDefault();
       void ask();
@@ -121,7 +126,7 @@ export function Gai({ workspace, data, create, kv }: {
         active.current?.abort();
         active.current = undefined;
         setPending(false);
-        setRemote(false);
+        setSol(false); setRemote(false);
         selectMemory(undefined);
         setResponse({ text: 'Canceled. A request already sent may count toward the limit.' });
       }}>Stop</button>}

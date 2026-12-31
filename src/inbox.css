@@ -1,0 +1,184 @@
+@media (max-width: 920px) {
+  :root:has(.top nav.dock) {
+    --clearance: calc(108px + var(--dock-gap));
+  }
+  .top nav.dock {
+    grid-template-columns: 1fr 1fr 74px 1fr 1fr;
+    padding: 7px 9px;
+    gap: 0;
+  }
+  .top nav.dock button {
+    grid-column: auto;
+    height: 52px;
+    width: 100%;
+    border-radius: 26px;
+    min-width: 44px;
+  }
+  .top nav.dock button:not(.tab-gai) svg {
+    width: 24px;
+    height: 24px;
+  }
+  .top nav.dock .tab-gai .owl {
+    bottom: 3px;
+    width: 70px;
+  }
+  .top nav.dock .tab-gai[aria-pressed='true'] {
+    background: transparent;
+  }
+  .top nav.dock .tab-gai:focus-visible .owl {
+    outline: 3px solid #ffe0a0;
+  }
+  .top nav.dock .tab-gai:focus-visible {
+    outline: 0;
+  }
+}
+.planSwitch,
+.inboxActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.planSwitch {
+  justify-content: start;
+  margin-bottom: 20px;
+}
+.planSwitch button {
+  border: none;
+  background: transparent;
+}
+.planSwitch button[aria-pressed='true'] {
+  background: #dcebe2;
+  color: var(--green);
+}
+.life h3,
+.handoff,
+.gai > h3 {
+  margin: 26px 0 12px;
+}
+.life button {
+  display: flex;
+  width: 100%;
+  justify-content: start;
+  margin: 10px 0;
+}
+.captureBox {
+  margin: 22px 0 30px;
+}
+.captureBox > p {
+  margin: 8px 0 14px;
+}
+.captureBox textarea {
+  width: 100%;
+  resize: vertical;
+  line-height: 1.5;
+  padding: 12px;
+  background: var(--paper);
+}
+.captureBox > .inboxActions {
+  margin: 6px 0 16px;
+}
+.captureBox .guide {
+  margin: 10px 0;
+}
+.captureBox .guide summary {
+  border: 0;
+  background: none;
+  padding-inline: 0;
+}
+.captureBox .guide p,
+.captureBox [aria-live] {
+  color: var(--muted);
+  font-size: 15px;
+}
+.captureBox fieldset {
+  border: 0;
+  margin: 20px 0;
+  padding: 0;
+  min-width: 0;
+}
+.captureBox legend {
+  font:
+    540 24px Fraunces,
+    serif;
+  margin-bottom: 16px;
+}
+.inbox label:not(.check) {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.inbox select,
+.inbox input:not([type='checkbox']) {
+  width: 100%;
+  font-size: 16px;
+}
+.inbox .inboxActions select {
+  width: auto;
+}
+.inbox .fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 143px), 1fr));
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.inbox .proposal {
+  border-bottom: 1px solid #c9d7cf;
+  padding: 18px 0;
+}
+.inbox .proposal textarea {
+  margin: 10px 0;
+}
+.inbox > .inboxActions {
+  margin: 18px 0;
+}
+.inbox .check:has(:checked) {
+  color: var(--green);
+  font-weight: 650;
+}
+.inbox .proposal .link {
+  color: var(--muted);
+}
+.gai .captureBox .primary {
+  background: var(--green);
+}
+.gai .gaiIntro {
+  background: #103f3d url('./ridge.svg') right bottom / auto 100% no-repeat;
+  border-radius: 16px;
+  color: #fffef6;
+  padding: 26px 22px;
+  gap: 13px;
+}
+.gai .gaiIntro strong {
+  color: #e0f4ec;
+  font-weight: 520;
+}
+.captureBox .nudge {
+  color: var(--green);
+  font-size: 15px;
+}
+.inbox > label {
+  margin-top: 12px;
+}
+.inbox legend {
+  scroll-margin-top: 16px;
+}
+@media (max-width: 650px) {
+  .gai .gaiIntro {
+    padding: 22px 16px;
+    background-image: linear-gradient(90deg, #103f3d 40%, transparent 90%), url('./ridge.svg');
+    background-size:
+      cover,
+      auto 100%;
+  }
+  .gai .gaiIntro strong {
+    display: block;
+    font-size: 13px;
+    max-width: 105px;
+  }
+  .gai .gaiIntro .owl {
+    width: 48px;
+  }
+}

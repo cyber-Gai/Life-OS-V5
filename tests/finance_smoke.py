@@ -14,7 +14,7 @@ def handle(route):
         return route.abort()
     rpc=url.path.split('/')[-1]
     if rpc=='ensure_default_workspaces':
-        return route.fulfill(json=workspaces)
+        return route.fulfill(json=[dict(w,owner_id='fixture') for w in workspaces])
     if rpc in ('finance_post','finance_snapshot'):
         p=route.request.post_data_json
         print(json.dumps(dict(rpc=rpc,p=p)),file=db.stdin,flush=True)
@@ -108,6 +108,27 @@ with sync_playwright() as pw:
     expect(page.get_by_text('Balances unavailable',exact=False)).to_be_visible()
     page.context.set_offline(False)
     expect(page.locator('.finance .hero')).to_contain_text('1,250.00')
+    click('Gai')
+    field('Brain dump').fill('Expense: GHS 5 Bus today')
+    click('Review lines')
+    field('Destination workspace').select_option(workspaces[0]['id'])
+    old=len(posts)
+    click('Review in Money')
+    click('Choose account and review')
+    expect(page.locator('[name=src]')).to_have_value('')
+    expect(field('Amount (GHS)')).to_have_value('5')
+    page.locator('[name=src]').select_option(label='Wallet')
+    click('Review')
+    click('Cancel')
+    assert old==len(posts)
+    click('Choose account and review')
+    page.locator('[name=src]').select_option(label='Wallet')
+    save()
+    assert len(posts)==old+1
+    click('Gai')
+    expect(page.get_by_label('Brain dump')).to_be_visible()
+    expect(page.locator('.proposal')).to_have_count(0)
+    click('Money')
     field('Workspace').select_option(workspaces[1]['id'])
     expect(page.locator('.financeTab')).to_have_count(0)
     expect(page.get_by_text('Bus fare')).to_have_count(0)

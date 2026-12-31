@@ -1,5 +1,12 @@
 # Life OS V5 · Gai candidate
 
+## Brain dump review candidate
+
+After approval publish the reviewed frontend through Pages with existing Money, Agenda and memory flags unchanged and external providers off. No migration or function deployment required. Check fresh and returning sessions, five mobile destinations, cancel and confirm in an isolated workspace, and Personal-only Money. Roll back the frontend to b435f1b if needed. Run tests/inbox_smoke.py against the fixture build before release.
+
+Type or dictate one labeled line per item, such as “Task: Pack tomorrow” or “Event: Walk tomorrow 08:00”. Review up to 20 at once. Pick an owned destination and confirm selected items. Changing destination resets links and selection. Regular creations enter the existing sync queue individually. Money drafts require separate account selection and posting confirmation. Ideas, thoughts and unresolved items remain in the session inbox. Reload or sign-out clears unsubmitted drafts. Workspace context uses cached counts only, with per-device exclusions. Desktop navigation stays unchanged.
+
+
 ## M1 — baseline verified locally at c6c975a
 
 - index.html loads src/main.tsx. Root copies of app files are outside this entry point. Vitest discovers tests/**/*.test.ts. Node 22, locked install, typecheck, 73 tests and fixture PWA build passed.
@@ -12,14 +19,14 @@ Gai shows open counts and up to three task titles from the current local view. S
 
 ### Disabled server runtime
 
-- Review and stage supabase/migrations/0004_gai.sql and supabase/functions/gai in a verified V5 sandbox first. The migration adds a reservation ledger, index and service-role-only RPC. No prompt content is stored there. Keep JWT checks enabled. The handler verifies the token against Supabase Auth and the RPC requires both ownership and owner membership. No model output can execute tools.
-- Server secrets only: supply SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, GAI_ORIGIN (exact app origin), GAI_CHAT_URL (trusted HTTPS chat completions endpoint), GAI_MODEL (pinned), GAI_KEY. Use a text-only model that honors max_tokens for all billed output, has no flat fees and supports one completion. No automatic retries.
-- Require positive integer GAI_INPUT_BYTES (system plus user UTF-8, at most 4096), GAI_OUTPUT_TOKENS (at most 512), GAI_CONTEXT_TOKENS (full model context), GAI_INPUT_NANOS and GAI_OUTPUT_NANOS (maximum USD billionths per token, rounded up). Each call reserves full context at input rate plus capped output at output rate rounded up to microdollars. Validate pricing and context against the pinned provider before enabling. Incorrect assumptions can understate actual invoices. Configure provider-side limits too.
+- Life OS already has the reservation ledger and service-only RPC. Do not replay SQL. Keep JWT checks enabled. Supabase Auth verifies identity and the RPC checks ownership and owner membership. No model output can execute tools.
+- Server only after separate approval and price review. Set SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, GAI_ORIGIN (exact app origin), GAI_PROVIDER=openai-responses and GAI_KEY. The [Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create) uses store=false, default service tier and max_output_tokens without a reasoning override. [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna) defaults to $0.10/$0.50 per million input/output tokens. Explicit per-request [GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol) uses $2/$10 and rejects reasoning effort none.
+- Set positive integer GAI_INPUT_BYTES (system and message up to 4096 UTF-8 bytes) and GAI_OUTPUT_TOKENS (up to 512). Reserve 8192 input tokens including overhead and full output at standard rates. Both Gai and search clamp the shared ledger to 96,774 microdollars/day, at most $2.999994 per UTC calendar month. No carryover. Before activation verify current rates, billed token bounds and provider limits, disable auto-recharge and deploy both guards together. Application reservations exclude taxes and unrelated API usage.
 - GAI_DAILY_CALLS per user, GAI_USER_MICROS and GAI_GLOBAL_MICROS per UTC day are checked under one database lock. Duplicate request IDs per user are blocked across days. Timeouts and cancellations keep reservations. No refunds. Missing configuration disables generation. Set GAI_ENABLED=true on the server and VITE_GAI_ENABLED=true at build time only after approval. Each AI message requires a separate opt-in. Never put secrets in VITE variables.
 
 ## M3 — task scheduling and daily planning ready for review
 
-Only task and goal drafts can be confirmed through the existing create action. Task previews recognize trailing today, tomorrow or YYYY-MM-DD in local time. Review the editable title, date, priority and active project with parent goal before confirming. V5 links tasks to goals via projects. Daily plan uses the current device view including pending changes. It shows all overdue and today items, filling up to three slots with later tasks. Priority breaks ties within groups. When Agenda is enabled, timed commitments and overlap warnings appear above tasks. Workspace switches discard drafts. No edits, deletes or external actions.
+In Ask Gai, task and goal drafts can be confirmed through the existing create action. Task previews recognize trailing today, tomorrow or YYYY-MM-DD in local time. Review the editable title, date, priority and active project with parent goal before confirming. V5 links tasks to goals via projects. Daily plan uses the current device view including pending changes. It shows all overdue and today items, filling up to three slots with later tasks. Priority breaks ties within groups. When Agenda is enabled, timed commitments and overlap warnings appear above tasks. Workspace switches discard drafts. No edits, deletes or external actions.
 
 ## M4 — explicit workspace memory
 

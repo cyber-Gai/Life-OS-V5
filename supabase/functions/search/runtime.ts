@@ -64,7 +64,7 @@ export function searchHandler(env:Env,send=fetch,provider?:Search) {
       const reservation=await send(db+'/rest/v1/rpc/reserve_gai',{
         method:'POST',signal,redirect:'error',
         headers:{apikey:key,Authorization:'Bearer '+key,'Content-Type':'application/json'},
-        body:JSON.stringify({actor_id,workspace:body.workspace,rid:body.rid,charge,daily_calls,user_cap,global_cap}),
+        body:JSON.stringify({actor_id,workspace:body.workspace,rid:body.rid,charge,daily_calls,user_cap,global_cap:Math.min(96774,global_cap)}),
       });
       if (!reservation.ok) return respond(503);
       const result=await reservation.json();

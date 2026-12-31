@@ -98,9 +98,12 @@ with sync_playwright() as pw:
         user:{id:'fixture',email:'test@example.invalid'}}))""")
     page.goto('http://127.0.0.1:4174/')
     def click(name):
-        if name=='Agenda':
-            return page.locator('button.home').click()
-        if name in ('Gai','Tasks','Agenda','Gmail'):
+        if page.viewport_size['width']<=920:
+            if name=='Gmail':
+                page.get_by_role('navigation').get_by_role('button',name='Life').click()
+                return page.get_by_role('button',name='Gmail').click()
+            name={'Tasks':'Plan','Agenda':'Today'}.get(name,name)
+        if name in ('Gai','Tasks','Plan','Today','Agenda','Gmail'):
             page.get_by_role('navigation').get_by_role('button',name=name,exact=True).click()
         else:
             page.get_by_text(name, exact=True).click()

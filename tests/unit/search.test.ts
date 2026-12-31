@@ -40,3 +40,8 @@ it('drops dangerous URLs, embedded credentials and duplicate links',()=>{
   const rows=['javascript:alert(1)','https://a:b@example.invalid','https://example.invalid','https://example.invalid/'];
   expect(sources(rows.map(url=>({url})))).toHaveLength(1);
 });
+it('never exceeds the shared monthly envelope even when daily config is higher',async()=>{
+  const send=transport();
+  await searchHandler({...env,GAI_GLOBAL_MICROS:'99999999'},send)(request());
+  expect(JSON.parse(String(send.mock.calls[1][1]?.body)).global_cap*31).toBeLessThanOrEqual(3000000);
+});

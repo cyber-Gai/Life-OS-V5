@@ -1,6 +1,9 @@
+import { Inbox } from './Inbox';
+import {blank,type Batch,type MoneyDraft} from './lib/inbox';
 import { Finance } from './Finance';
 import { Icon, Owl } from './marks';
 import './workspace.css';
+import './inbox.css';
 import { GoogleCalendar } from './GoogleCalendar';
 import { Mail } from './Mail';
 import { Agenda } from './Agenda';
@@ -66,8 +69,11 @@ function Home({ session }: { session: Session }) {
   const { kv, outbox } = ctx;
 
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [owned,setOwned]=useState<Workspace[]>([]);
+  const [batches,setBatches]=useState<Record<string,Batch>>({});
+  const [payment,passDraft]=useState<MoneyDraft>();
   const [ws, setWs] = useState('');
-  const [tab, setTab] = useState<'goals' | 'tasks' | 'agenda' | 'finance' | 'mail' | 'gai'>(agendaEnabled ? 'agenda' : 'goals');
+  const [tab, setTab] = useState<'goals' | 'tasks' | 'agenda' | 'life' | 'finance' | 'mail' | 'gai'>(agendaEnabled ? 'agenda' : 'goals');
   const [homeVisit,setHomeVisit] = useState(0);
   const [mobile,setMobile] = useState(() => matchMedia('(max-width: 920px)').matches);
   useEffect(() => {
@@ -76,9 +82,10 @@ function Home({ session }: { session: Session }) {
     query.addEventListener('change', resize);
     return () => query.removeEventListener('change', resize);
   }, []);
-  const tabs = mobile ? ['goals','gai','tasks'] as const : ['goals','tasks','gai'] as const;
+  const tabs = ['goals','tasks','gai'] as const;
   function navigate(next: typeof tab) {
     setTab(next);
+    if(next!=='finance') passDraft(undefined);
     if (next==='agenda') setHomeVisit(v=>v+1);
     window.scrollTo(0,0);
   }
@@ -146,6 +153,7 @@ function Home({ session }: { session: Session }) {
       if (list && current.current) {
         const allowed = list as Workspace[];
         await saveWorkspaces(kv, allowed);
+        setOwned(list.filter((w: Workspace & {owner_id?:string})=>w.owner_id===uid));
         setWorkspaces(allowed);
         setWs(w => allowed.some(item => item.id === w) ? w : allowed[0]?.id ?? '');
       }
@@ -187,6 +195,9 @@ function Home({ session }: { session: Session }) {
     }
   }
 
+  const batch=batches[ws]??blank;
+  const change=(value:Batch)=>setBatches(all=>({...all,[ws]:value}));
+  const canSpend=import.meta.env.VITE_FINANCE==='true';
   const workspace = workspaces.find(w => w.id === ws);
   const muts = allMuts.filter(m => m.workspaceId === ws && m.userId === uid);
   const pending = muts.filter(m => m.status === 'pending').length;
@@ -201,15 +212,15 @@ function Home({ session }: { session: Session }) {
   return (
     <main className="shell">
       <header className="top">
-        {agendaEnabled ? <button className="brand home" aria-pressed={tab==='agenda'} onClick={()=>navigate('agenda')}>
+        {agendaEnabled && !mobile ? <button className="brand home" aria-pressed={tab==='agenda'} onClick={()=>navigate('agenda')}>
           <Owl/><span>Life OS</span>Today
         </button> : <div className="brand"><Owl/>Life OS</div>}
         <label className="switch"><Icon name="layers"/>
-          <select aria-label="Workspace" value={ws} onChange={e => {if(tab==='finance') navigate(agendaEnabled?'agenda':'goals'); setWs(e.target.value)}}>
+          <select aria-label="Workspace" value={ws} onChange={e => {passDraft(undefined); if(tab==='finance') navigate(agendaEnabled?'agenda':'goals'); setWs(e.target.value)}}>
             {workspaces.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
           </select><Icon name="down"/>
         </label>
-        {import.meta.env.VITE_FINANCE==='true' && workspace?.kind==='personal' &&
+        {!mobile && canSpend && workspace?.kind==='personal' &&
           <button className="financeTab" aria-pressed={tab==='finance'} onClick={()=>navigate('finance')}>Money</button>}
         <span className={'sync'+(online?'':' offline')} title={online?'Online':'Offline'}>
           <Icon name="cloud"/><span>{online?'Online':'Offline'}</span>{pending>0 && <b>{pending} pending</b>}
@@ -222,15 +233,34 @@ function Home({ session }: { session: Session }) {
             <button className="danger" onClick={()=>confirm('Sign out and erase this account’s local data from this device?') && signOut(true)}>Sign out &amp; clear device</button>
           </div>
         </details>
-        <nav aria-label="Main">
+        {mobile?<nav aria-label="Main" className="dock">
+          <button title="Today" aria-label="Today" aria-pressed={tab==='agenda'} onClick={()=>navigate('agenda')}><Icon name="home"/></button>
+          <button title="Plan" aria-label="Plan" aria-pressed={tab==='tasks'||tab==='goals'} onClick={()=>navigate('tasks')}><Icon name="layers"/></button>
+          <button title="Gai" aria-label="Gai" className="tab-gai" aria-pressed={tab==='gai'} onClick={()=>navigate('gai')}><Owl/></button>
+          <button title="Money" aria-label="Money" aria-pressed={tab==='finance'} onClick={()=>navigate('finance')}><Icon name="wallet"/></button>
+          <button title="Life" aria-label="Life" aria-pressed={tab==='life'} onClick={()=>navigate('life')}><Icon name="grid"/></button>
+        </nav>:<nav aria-label="Main">
           {tabs.map(t=><button key={t} className={'tab-'+t} onClick={()=>navigate(t)} aria-pressed={tab===t}>
             {t==='gai'?<Owl/>:<Icon name={t}/>}{t==='goals'?'Goals':t==='tasks'?'Tasks':'Gai'}
           </button>)}
           {import.meta.env.VITE_MAIL_ENABLED === 'true' && <button onClick={()=>navigate('mail')} aria-pressed={tab==='mail'}>Gmail</button>}
 
-        </nav>
+        </nav>}
       </header>
       <div className="content">
+      {mobile&&(tab==='goals'||tab==='tasks')&&<div className="planSwitch" role="group" aria-label="Plan">
+        <button aria-pressed={tab==='tasks'} onClick={()=>navigate('tasks')}>Tasks</button>
+        <button aria-pressed={tab==='goals'} onClick={()=>navigate('goals')}>Goals &amp; projects</button>
+      </div>}
+      {tab==='life'&&<section className="life">
+        <h1>Life</h1>
+        <h3>In {workspace?.name}</h3>
+        <button onClick={()=>navigate('gai')}><Icon name="layers"/>Review inbox · {batch.items.length}</button>
+        <button onClick={()=>navigate('agenda')}><Icon name="date"/>Calendar &amp; habits</button>
+        {import.meta.env.VITE_MAIL_ENABLED==='true'&&<button onClick={()=>navigate('mail')}>Gmail</button>}
+        <h3>Planned</h3>
+        <p>Journal, knowledge library, weekly review, automations, search and integrations.</p>
+      </section>}
       {note && <p role="alert" style={{ color: '#b54708' }}>{note}</p>}
 
       {conflictRefs.length > 0 && <section style={{ border: '1px solid #f79009', borderRadius: 10, padding: 12, margin: '12px 0' }}>
@@ -255,17 +285,35 @@ function Home({ session }: { session: Session }) {
 
       {import.meta.env.VITE_CALENDAR_ENABLED === 'true' && workspace && (tab === 'agenda' || tab === 'gai') &&
         <GoogleCalendar key={'calendar-'+ws} workspace={ws} />}
+      {tab==='finance'&&(!canSpend||workspace?.kind!=='personal')&&<section className="life">
+        <h1>Money</h1><p>Available only in a personal workspace. Choose Personal in the workspace menu above.</p>
+        {canSpend&&owned.filter(w=>w.kind==='personal').map(w=><button key={w.id} onClick={()=>setWs(w.id)}>Switch to {w.name}</button>)}
+      </section>}
       {tab==='finance' && import.meta.env.VITE_FINANCE==='true' && workspace?.kind==='personal' &&
-        <Finance key={ws} ws={ws} uid={uid} />}
+        <Finance key={ws} ws={ws} uid={uid} draft={payment} finish={(id)=>{
+          passDraft(undefined);
+          setBatches(all=>({...all,[ws]:{...all[ws],items:(all[ws]?.items??[]).filter(i=>i.id!==id)}}));
+        }} />}
       {tab === 'mail' && workspace && <Mail key={ws} workspace={ws} />}
-      {tab === 'gai' && workspace && <Gai key={ws} workspace={workspace} data={data} kv={kv} create={act.create} />}
+      {tab === 'gai' && workspace && loaded===ws && <Gai key={ws} workspace={workspace} data={data} kv={kv} create={act.create}>
+        <Inbox {...{ws,owned,batch,change,data,kv}} move={next=>{
+          if(!owned.some(w=>w.id===next)||next===ws)return;
+          const dest=batches[next]??blank;
+          if(batch.items.length+dest.items.length>20){alert('Review the destination inbox first. Maximum 20 items.');return}
+          setBatches(all=>({...all,[ws]:{...batch,items:[]},[next]:{...dest,items:[...dest.items,...batch.items.map(i=>({...i,chosen:false,link:''}))]}}));
+          setWs(next);
+        }} submit={(workspaceId,entityId,entity,payload)=>{
+          if(!current.current||wsRef.current!==workspaceId||!owned.some(w=>w.id===workspaceId)) throw Error();
+          return engine.submit({workspaceId,entityId,entity,kind:'create',payload,baseVersion:null});
+        }} handoff={draft=>{passDraft(draft);navigate('finance')}}/>
+      </Gai>}
       {tab === 'agenda' && agendaEnabled && workspace && loaded === ws &&
         <Agenda key={ws} homeVisit={homeVisit} uid={uid} workspace={workspace} data={data} act={act}
           log={(id, payload) => {
             if (wsRef.current !== ws) throw Error('Changed workspace');
             return engine.submit({entity:'habit_logs', kind:'create', entityId:id, workspaceId:ws, baseVersion:null, payload});
           }} />}
-      {ws && loaded === ws && tab !== 'finance' && tab !== 'mail' && tab !== 'agenda' && tab !== 'gai' && (tab === 'goals' ? <GoalsView key={ws} data={data} act={act} /> : <TasksView key={ws} data={data} act={act} />)}
+      {ws && loaded === ws && tab !== 'life' && tab !== 'finance' && tab !== 'mail' && tab !== 'agenda' && tab !== 'gai' && (tab === 'goals' ? <GoalsView key={ws} data={data} act={act} /> : <TasksView key={ws} data={data} act={act} />)}
       </div>
       <footer>Life OS · build {__BUILD_ID__}</footer>
     </main>
