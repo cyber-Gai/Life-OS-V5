@@ -39,6 +39,7 @@ with sync_playwright() as pw:
         access_token:'fixture',refresh_token:'fixture',expires_at:Math.floor(Date.now()/1000)+3600,
         user:{id:'fixture',email:'alex@example.invalid'}}))""")
     page.goto('http://127.0.0.1:4174/')
+    page.get_by_role('navigation').get_by_role('button',name='Goals').click()
     expect(page.get_by_role('checkbox')).to_have_count(6)
     expect(page.get_by_label('Goal completion')).to_have_attribute('value','67')
     page.evaluate('document.fonts.ready')

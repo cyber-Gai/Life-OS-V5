@@ -1,0 +1,78 @@
+"""Run on the loopback production build with the fixture.invalid Supabase URL."""
+import os
+from urllib.parse import urlparse
+from playwright.sync_api import sync_playwright, expect
+
+base = dict(workspace_id='one',version=1)
+data = {
+    'tasks':[dict(base,id=str(i),title=t,done=False,due=d,priority=p) for i,(t,d,p) in enumerate([
+        ('Check the itinerary','2026-05-01','Medium'),('Book a train','2026-05-01','High'),
+        ('Collect the map','2026-04-30','Low'),('Plan a hike',None,'Medium')])],
+    'habits':[dict(base,id='h',title='Morning walk',active=True,weekdays=list(range(7)))],
+    'goals':[dict(base,id='g',title='Explore the coast',status='active')],
+    'events':[dict(base,id='e',title='Meet the group',starts_at='2026-04-30T17:00:00Z',
+                   ends_at='2026-04-30T18:00:00Z',timezone='America/Los_Angeles',recurrence='daily',all_day=False)]
+}
+writes=[]
+def route(r):
+    u=urlparse(r.request.url)
+    if u.netloc=='127.0.0.1:4174':
+        return r.continue_()
+    if u.netloc!='fixture.invalid':
+        return r.abort()
+    if u.path.endswith('/ensure_default_workspaces'):
+        return r.fulfill(json=[dict(id='one',name='Personal'),dict(id='two',name='Other')])
+    if r.request.method=='GET':
+        return r.fulfill(json=data.get(u.path.split('/')[-1],[]) if 'eq.one' in u.query else [])
+    writes.append(r.request.post_data_json)
+    r.abort()
+
+with sync_playwright() as pw:
+    browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM'))
+    page=browser.new_page(service_workers='block',timezone_id='America/Los_Angeles')
+    page.set_default_timeout(5000)
+    page.context.route('**/*',route)
+    page.clock.set_fixed_time('2026-05-02T01:30:00Z')
+    page.add_init_script("""localStorage.setItem('sb-fixture-auth-token',JSON.stringify({
+        access_token:'fixture',refresh_token:'fixture',expires_at:Math.floor(Date.now()/1000)+3600,
+        user:{id:'fixture',email:'test@example.invalid'}}))""")
+    page.goto('http://127.0.0.1:4174/')
+    expect(page.get_by_label('Agenda day')).to_have_value('2026-05-01')
+    expect(page.locator('.events')).to_contain_text('Meet the group')
+    expect(page.locator('.today .check').first).to_contain_text('Collect the map')
+    expect(page.locator('.today .check').nth(1)).to_contain_text('Book a train')
+    page.evaluate('document.fonts.ready')
+    for w in [1360,320,390]:
+        page.set_viewport_size(dict(width=w,height=844))
+        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+        if os.getenv('PREVIEW_DIR'):
+            page.screenshot(path=os.path.join(os.environ['PREVIEW_DIR'],f'today-{w}.png'))
+    page.get_by_role('button',name='Next day').click()
+    expect(page.get_by_label('Agenda day')).to_have_value('2026-05-02')
+    expect(page.get_by_label('Morning walk')).to_be_disabled()
+    page.locator('.home').click()
+    expect(page.get_by_label('Agenda day')).to_have_value('2026-05-01')
+    page.get_by_label('Quick capture').fill('Pack water')
+    page.get_by_role('button',name='Add task').click()
+    expect(page.get_by_label('Pack water')).to_be_visible()
+    with page.expect_request('**/rpc/apply_mutation') as retry:
+        page.evaluate("window.dispatchEvent(new Event('online'))")
+    assert retry.value.post_data_json['p_op_id']==writes[0]['p_op_id']
+    page.get_by_label('Book a train').click()
+    expect(page.get_by_label('Daily progress')).to_have_attribute('value','1')
+    page.get_by_label('Morning walk').click()
+    expect(page.get_by_label('Daily progress')).to_have_attribute('value','2')
+    page.get_by_role('navigation').get_by_text('Tasks').click()
+    expect(page.get_by_label('Pack water',exact=True)).to_be_visible()
+    page.locator('.home').click()
+    expect(page.get_by_label('Agenda day')).to_have_value('2026-05-01')
+    expect(page.get_by_label('Morning walk')).to_be_checked()
+    page.get_by_label('Workspace',exact=True).select_option('two')
+    expect(page.get_by_text('No habits scheduled for this day.')).to_be_visible()
+    expect(page.get_by_text('Pack water')).to_have_count(0)
+    expect(page.locator('.events')).to_contain_text('No events planned.')
+    assert writes and all(w['p_workspace_id']=='one' for w in writes)
+    assert writes[0]['p_payload']['due']=='2026-05-01'
+    page.context.unroute_all(behavior='wait')
+    browser.close()
+    print('Today entry, local date, priorities, recurring events, offline changes and isolation passed')

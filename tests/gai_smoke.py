@@ -95,6 +95,8 @@ with sync_playwright() as pw:
         user:{id:'fixture',email:'test@example.invalid'}}))""")
     page.goto('http://127.0.0.1:4174/')
     def click(name):
+        if name=='Agenda':
+            return page.locator('button.home').click()
         if name in ('Gai','Tasks','Agenda','Gmail'):
             page.get_by_role('navigation').get_by_role('button',name=name,exact=True).click()
         else:
@@ -191,11 +193,13 @@ with sync_playwright() as pw:
     expect(page.get_by_text('Request history (0)')).to_be_visible()
     if os.getenv('TEST_AGENDA'):
         click('Agenda')
+        click('Manage habits')
         page.get_by_label('Habit name').fill('Walk')
         click('Add habit')
         page.get_by_label('Walk').click()
         expect(page.get_by_label('Walk')).to_be_checked()
         expect(page.get_by_text('Current streak 1', exact=False)).to_be_visible()
+        click('New event')
         page.get_by_label('Event name').fill('Call')
         page.get_by_label('Repeat',exact=True).select_option('daily')
         click('Add event')
@@ -203,9 +207,10 @@ with sync_playwright() as pw:
         page.get_by_label('Event name').fill('Review')
         click('Add event')
         expect(page.get_by_text('· Overlap', exact=True)).to_have_count(2)
-        click('Next day')
+        page.get_by_role('button',name='Next day').click()
         expect(page.get_by_text('· Overlap', exact=True)).to_have_count(0)
         expect(page.get_by_text('Call',exact=False).first).to_be_visible()
+        click('Export workspace')
         with page.expect_download() as dl:
             click('Download workspace JSON')
         snapshot = json.loads(dl.value.path().read_text())
@@ -218,7 +223,7 @@ with sync_playwright() as pw:
         expect(page.get_by_text('· Overlap', exact=True)).to_have_count(2)
         page.get_by_label('Workspace',exact=True).select_option('one')
         click('Agenda')
-        expect(page.get_by_text('Agenda · First')).to_be_visible()
+        expect(page.get_by_role('heading', name='Today')).to_be_visible()
         expect(page.get_by_text('Walk')).to_have_count(0)
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     if os.getenv('TEST_CALENDAR'):

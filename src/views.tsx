@@ -12,7 +12,7 @@ export type Actions = {
   ) => Promise<unknown>;
   remove: (e: Entity, row: { id: string; version: number }) => Promise<unknown>;
 };
-const today = () => new Date().toISOString().slice(0, 10);
+import { localDay as today } from './lib/planner';
 
 const healthText: Record<Health, string> = {
   'on-track': 'On track',
@@ -130,7 +130,7 @@ function Options({
   );
 }
 
-function Check({
+export function Check({
   row,
   entity,
   act,

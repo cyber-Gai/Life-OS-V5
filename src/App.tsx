@@ -66,7 +66,8 @@ function Home({ session }: { session: Session }) {
 
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [ws, setWs] = useState('');
-  const [tab, setTab] = useState<'goals' | 'tasks' | 'agenda' | 'mail' | 'gai'>('goals');
+  const [tab, setTab] = useState<'goals' | 'tasks' | 'agenda' | 'mail' | 'gai'>(agendaEnabled ? 'agenda' : 'goals');
+  const [homeVisit,setHomeVisit] = useState(0);
   const [mobile,setMobile] = useState(() => matchMedia('(max-width: 920px)').matches);
   useEffect(() => {
     const query = matchMedia('(max-width: 920px)');
@@ -77,7 +78,8 @@ function Home({ session }: { session: Session }) {
   const tabs = mobile ? ['goals','gai','tasks'] as const : ['goals','tasks','gai'] as const;
   function navigate(next: typeof tab) {
     setTab(next);
-    if (mobile) window.scrollTo(0,0);
+    if (next==='agenda') setHomeVisit(v=>v+1);
+    window.scrollTo(0,0);
   }
 
   const [loaded, setLoaded] = useState('');
@@ -198,7 +200,9 @@ function Home({ session }: { session: Session }) {
   return (
     <main className="shell">
       <header className="top">
-        <div className="brand"><Owl/>Life OS</div>
+        {agendaEnabled ? <button className="brand home" aria-pressed={tab==='agenda'} onClick={()=>navigate('agenda')}>
+          <Owl/><span>Life OS</span>Today
+        </button> : <div className="brand"><Owl/>Life OS</div>}
         <label className="switch"><Icon name="layers"/>
           <select aria-label="Workspace" value={ws} onChange={e => setWs(e.target.value)}>
             {workspaces.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
@@ -220,7 +224,7 @@ function Home({ session }: { session: Session }) {
             {t==='gai'?<Owl/>:<Icon name={t}/>}{t==='goals'?'Goals':t==='tasks'?'Tasks':'Gai'}
           </button>)}
           {import.meta.env.VITE_MAIL_ENABLED === 'true' && <button onClick={()=>navigate('mail')} aria-pressed={tab==='mail'}>Gmail</button>}
-          {agendaEnabled && <button onClick={()=>navigate('agenda')} aria-pressed={tab==='agenda'}>Agenda</button>}
+
         </nav>
       </header>
       <div className="content">
@@ -251,7 +255,7 @@ function Home({ session }: { session: Session }) {
       {tab === 'mail' && workspace && <Mail key={ws} workspace={ws} />}
       {tab === 'gai' && workspace && <Gai key={ws} workspace={workspace} data={data} kv={kv} create={act.create} />}
       {tab === 'agenda' && agendaEnabled && workspace && loaded === ws &&
-        <Agenda key={ws} uid={uid} workspace={workspace} data={data} act={act}
+        <Agenda key={ws} homeVisit={homeVisit} uid={uid} workspace={workspace} data={data} act={act}
           log={(id, payload) => {
             if (wsRef.current !== ws) throw Error('Changed workspace');
             return engine.submit({entity:'habit_logs', kind:'create', entityId:id, workspaceId:ws, baseVersion:null, payload});

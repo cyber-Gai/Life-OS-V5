@@ -1,7 +1,7 @@
 export type Priority = 'High' | 'Medium' | 'Low';
 export type Status = 'active' | 'paused' | 'completed';
 export type Entity = 'tasks' | 'goals' | 'projects' | 'milestones' | 'events' | 'habits' | 'habit_logs';
-export const agendaEnabled = import.meta.env.VITE_AGENDA === 'true';
+export const agendaEnabled = import.meta.env.VITE_AGENDA === 'true' || (import.meta.env.PROD && import.meta.env.VITE_AGENDA === undefined);
 export const ENTITIES: Entity[] = ['goals', 'projects', 'milestones', 'tasks'];
 if (agendaEnabled) ENTITIES.push('habits','habit_logs','events');
 

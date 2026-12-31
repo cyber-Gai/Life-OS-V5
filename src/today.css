@@ -1,0 +1,44 @@
+.brand.home{padding:0 6px;background:none;border:none;font:650 16px DM,sans-serif;color:var(--green);letter-spacing:0}
+.home span{font:620 26px Fraunces,serif;letter-spacing:-.035em;padding-right:18px;margin-right:6px;border-right:1px solid var(--rule);color:var(--ink)}
+.home[aria-pressed=true]{text-decoration:underline;text-underline-offset:6px}
+.home[aria-pressed=true] span{display:inline-block}
+.today .hero{border-radius:16px}
+.dates,.today h3{display:flex;align-items:center;gap:8px}
+.dates button{width:44px;font-size:26px;line-height:1;padding:0}
+.dates input{padding:6px;font-size:16px}
+.capture{margin:20px 0}
+.daygrid{display:grid;grid-template-columns:1.15fr 1fr;gap:20px}
+.daygrid>div{min-width:0}
+.today h3{margin:6px 0 12px}
+.today h3 svg,.today .events b{color:var(--green)}
+.today h4{margin-top:18px;font-size:15px;color:var(--muted)}
+.today p{color:var(--muted);margin:12px 0}
+.today .line,.habit{justify-content:space-between}
+.habit{padding-bottom:10px;border-bottom:1px solid var(--rule)}
+.habit small{display:block;margin-left:32px}
+.today .urgent{color:#9c4316}
+.today .line small{max-width:40%}
+.today details{margin:8px 0}
+.today summary{list-style:none;justify-content:start;color:var(--green);padding:0;border:none;background:none}
+.today summary:before{content:'+';font-size:20px}
+.today details[open] summary:before{content:'−'}
+.today [role=status]:not(:empty){margin-bottom:14px}
+.today .events b{display:block}
+.today form label{max-width:100%}
+@media(max-width:920px){
+  .brand.home span,.home[aria-pressed=true] span{display:none}
+  .brand.home{padding:0}
+}
+@media(max-width:700px){
+  .daygrid{display:block}
+  .today .heading{margin-bottom:12px}
+  .dates{gap:3px}
+  .dates input{max-width:155px}
+  .today .meta{max-width:65%}
+  .today .capture{flex-wrap:nowrap}
+  .capture .primary{padding-inline:10px;white-space:nowrap}
+}
+@media(max-width:375px){
+  .dates{width:100%;justify-content:space-between}
+  .capture svg{display:none}
+}

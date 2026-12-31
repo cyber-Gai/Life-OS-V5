@@ -25,12 +25,12 @@ Only task and goal drafts can be confirmed through the existing create action. T
 
 Stage supabase/migrations/0005_memory.sql before enabling VITE_GAI_MEMORY=true. A workspace owner can maintain one note of up to 300 characters. Server-side version checks reject stale edits. Delete clears text and keeps a revision fence. Offline or reconnect drops unsaved drafts and selection. Refresh to see other devices' changes. No offline note writes. Sharing requires explicit selection per AI request. The server reads only the chosen revision as the authenticated caller and accounts for the note in the input cap. Local history may retain model replies until cleared.
 
-## M5 — Agenda candidate
+## Today, calendar and habits
 
 The stage 2 input shares migrations 0001 through 0003 with main. This branch keeps Gai reservations at 0004 and memory at 0005. In a fresh staging database apply this branch’s migrations 0001 through 0007 in order. For a verified 0003 baseline, stage only 0004 through 0007. If the other 0004 or 0005 already ran, stop and reconcile the migration ledger and schema before applying anything. Never apply both numberings.
 
 - 0006_integrity_idempotency checks existing task and milestone links before tightening constraints. Resolve reported inconsistencies explicitly. Project changes now detach old milestones. Identical creates can retry, divergent ones conflict. Web Locks serialize outbox order across supported tabs.
-- 0007_habits_calendar adds workspace-scoped habits, daily logs and events plus typed retry comparison. Stage both schema updates before building with VITE_AGENDA=true. The default build leaves Agenda off and fetches only the original four entity types.
+- 0007_habits_calendar adds workspace-scoped habits, daily logs and events plus typed retry comparison. Life OS already has the compatible stage 2 schema. Do not replay these migrations. Production builds include Today by default. Set VITE_AGENDA=false for backends without stage 2, or VITE_AGENDA=true to preview in development. No external connector is required.
 - Agenda supports daily, weekday and weekend habits, streaks, one-off and repeating timed events, daily overlap warnings and local JSON export of the selected workspace. Export includes device-visible pending work and excludes Gai notes, history and credentials. It is an unencrypted snapshot, not an import or recovery mechanism. Repeats created here continue until the series is removed. No Google Calendar connection.
 
 Local gates passed with 239 tests and a Chromium fixture smoke test. To reproduce with Node 22, Python Playwright and Chromium:
@@ -41,7 +41,7 @@ Local gates passed with 239 tests and a Chromium fixture smoke test. To reproduc
 
 In another terminal run `python tests/gai_smoke.py`. Set CHROMIUM for a custom browser path. The test intercepts backend requests, checks cancel, workspace isolation, confirmation, Tasks visibility, history reload and clear.
 
-For the second browser check build with VITE_GAI_ENABLED=true VITE_GAI_MEMORY=true VITE_AGENDA=true and run the same script with TEST_AI=true TEST_MEMORY=true TEST_AGENDA=true. The fake endpoint verifies the one-message payload and draft cancellation.
+Run tests/today_smoke.py and tests/design_smoke.py on the fixture production build. Use TEST_AGENDA=true with tests/gai_smoke.py for recurring events, overlap, logs and export. For the second browser check build with VITE_GAI_ENABLED=true VITE_GAI_MEMORY=true VITE_AGENDA=true and run the same script with TEST_AI=true TEST_MEMORY=true TEST_AGENDA=true. The fake endpoint verifies the one-message payload and draft cancellation.
 
 ## Read-only Gmail candidate
 
