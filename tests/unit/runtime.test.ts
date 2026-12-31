@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { handler, parseReply } from '../../supabase/functions/gai/runtime';
 
-const env = {
+const env={get LIFE_OWNER_ID(){return id},
   GAI_ENABLED:'true', GAI_ORIGIN:'https://app.invalid', GAI_INPUT_BYTES:'600', GAI_OUTPUT_TOKENS:'100',
   GAI_PROVIDER:'openai-responses', GAI_DAILY_CALLS:'5', GAI_USER_MICROS:'50000', GAI_GLOBAL_MICROS:'3000000',
   GAI_KEY:'fixture',
@@ -41,7 +41,7 @@ it('uses verified identity, configured caps and only prompt content with the fak
   const send = mock();
   expect(await (await handler(env,send)(request())).json()).toEqual({ text:'FAKE PROVIDER' });
   const body = (i:number) => JSON.parse(String(send.mock.calls[i][1]?.body));
-  expect(body(1)).toMatchObject({ actor_id:id, charge:870, daily_calls:5, user_cap:50000, global_cap:96774 });
+  expect(body(1)).toMatchObject({ actor_id:id, charge:1074, daily_calls:5, user_cap:50000, global_cap:96774 });
   expect(body(2)).toMatchObject({model:'gpt-6-luna',max_output_tokens:100,input:'test',store:false,service_tier:'default'});
   expect(JSON.stringify(body(2))).not.toContain(id);
 });
@@ -92,10 +92,17 @@ it('requires explicit Sol, never accepts price overrides and caps every month',a
   expect(send).not.toHaveBeenCalled();
   expect((await run(request({sol:true}))).status).toBe(200);
   const reservation=JSON.parse(String(send.mock.calls[1][1]?.body));
-  expect(reservation.charge).toBe(17384);
+  expect(reservation.charge).toBe(21480);
   expect(reservation.global_cap*31).toBeLessThanOrEqual(3000000);
   const sent=JSON.parse(String(send.mock.calls[2][1]?.body));
   expect(sent.model).toBe('gpt-6.2-sol');
   expect(sent.reasoning).toBeUndefined();
   expect(sent.tools).toBeUndefined();
+});
+it('fails closed for missing or different owner before reserving',async()=>{
+  for(const LIFE_OWNER_ID of [undefined,crypto.randomUUID()]){
+    const send=mock();
+    expect((await handler({...env,LIFE_OWNER_ID},send)(request())).status).toBe(403);
+    expect(send).toHaveBeenCalledTimes(1);
+  }
 });

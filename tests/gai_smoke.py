@@ -80,7 +80,7 @@ with sync_playwright() as pw:
             prompts.append(route.request.post_data_json)
             return route.fulfill(json={'text':'FAKE PROVIDER', 'draft':{'entity':'tasks','title':'Draft only'}})
         if url.endswith('/rpc/ensure_default_workspaces'):
-            return route.fulfill(json=[dict(id='one', name='First'), dict(id='two', name='Second')])
+            return route.fulfill(json=[dict(id='one', name='First', kind='personal'), dict(id='two', name='Second')])
         if route.request.method == 'GET':
             return route.fulfill(json=[])
         if url.endswith('/rpc/apply_mutation'):

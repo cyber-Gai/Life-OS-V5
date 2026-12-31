@@ -47,8 +47,9 @@ export function googleHandler(kind:'calendar'|'mail', env:Env, send = fetch) {
         !Object.values(b).every(v=>typeof v === 'string' && v.length) || !uuid.test(b.workspace)) return respond(400);
     const client_id=get('CLIENT_ID'), client_secret=get('CLIENT_SECRET'), redirect_uri=get('REDIRECT'), keyMaterial=get('KEY');
     const {SUPABASE_URL:db,SUPABASE_ANON_KEY:apikey} = env;
-    if (calendar && (client_id === env.MAIL_CLIENT_ID || keyMaterial === env.MAIL_KEY ||
-        client_secret === env.MAIL_CLIENT_SECRET)) return respond(503);
+    const other = calendar ? 'MAIL_' : 'CALENDAR_';
+    if (client_id === env[other+'CLIENT_ID'] || keyMaterial === env[other+'KEY'] ||
+        client_secret === env[other+'CLIENT_SECRET']) return respond(503);
     if (!client_id || !client_secret || !redirect_uri || !keyMaterial || !db || !apikey) return respond(503);
     try {
       const callback = new URL(redirect_uri);
@@ -64,8 +65,9 @@ export function googleHandler(kind:'calendar'|'mail', env:Env, send = fetch) {
       const claims = JSON.parse(new TextDecoder().decode(decode(auth.split('.')[1])));
       if (!user.email_confirmed_at || !user.email || !uuid.test(user.id) || claims.sub !== user.id ||
           !uuid.test(claims.session_id)) return respond(401);
+      if (user.id !== env.LIFE_OWNER_ID) return respond(403);
       const ownership = await call(db + '/rest/v1/workspaces?select=id,memberships!inner(user_id,role)' +
-        '&id=eq.' + b.workspace + '&owner_id=eq.' + user.id +
+        (calendar ? '&kind=eq.personal' : '') + '&id=eq.' + b.workspace + '&owner_id=eq.' + user.id +
         '&memberships.user_id=eq.' + user.id + '&memberships.role=eq.owner',{headers});
       if (!ownership.ok || (await ownership.json())[0]?.id !== b.workspace) return respond(403);
 

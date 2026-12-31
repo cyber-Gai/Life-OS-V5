@@ -1,7 +1,7 @@
 import { expect,it,vi } from 'vitest';
 import { searchHandler,sources } from '../../supabase/functions/search/runtime';
-const env={SEARCH_ORIGIN:'https://app.invalid',SEARCH_ENABLED:'true',SEARCH_KEY:'fixture',SEARCH_CALL_MICROS:'5',
-  GAI_DAILY_CALLS:'5',GAI_USER_MICROS:'20',GAI_GLOBAL_MICROS:'50',SUPABASE_ANON_KEY:'fixture',
+const env={get LIFE_OWNER_ID(){return user},SEARCH_ORIGIN:'https://app.invalid',SEARCH_ENABLED:'true',SEARCH_KEY:'fixture',SEARCH_CALL_MICROS:'5000',
+  GAI_DAILY_CALLS:'5',GAI_USER_MICROS:'20000',GAI_GLOBAL_MICROS:'50000',SUPABASE_ANON_KEY:'fixture',
   SUPABASE_SERVICE_ROLE_KEY:'fixture',SUPABASE_URL:'https://db.invalid'};
 const user=crypto.randomUUID(),workspace=crypto.randomUUID();
 function request(extra={}){
@@ -32,8 +32,8 @@ it.each(['forbidden','duplicate','limited'])('never searches when reservation is
 it('reserves the configured ceiling, forwards only the query and returns untrusted source text',async()=>{
   const send=transport();
   const response=await searchHandler(env,send)(request());
-  expect(JSON.parse(String(send.mock.calls[1][1]?.body))).toMatchObject({actor_id:user,workspace,charge:5,daily_calls:5,user_cap:20,global_cap:50});
-  expect(JSON.parse(String(send.mock.calls[2][1]?.body))).toEqual({q:'fixture',count:5,text_decorations:false,result_filter:'web',safesearch:'strict'});
+  expect(JSON.parse(String(send.mock.calls[1][1]?.body))).toMatchObject({actor_id:user,workspace,charge:5000,daily_calls:5,user_cap:20000,global_cap:50000});
+  expect(JSON.parse(String(send.mock.calls[2][1]?.body))).toEqual({q:'fixture',count:5,text_decorations:false,result_filter:['web'],safesearch:'strict'});
   expect(await response.json()).toEqual({results:[{url:'https://source.invalid/',title:'Example',snippet:'<img>'}]});
 });
 it('drops dangerous URLs, embedded credentials and duplicate links',()=>{
@@ -44,4 +44,11 @@ it('never exceeds the shared monthly envelope even when daily config is higher',
   const send=transport();
   await searchHandler({...env,GAI_GLOBAL_MICROS:'99999999'},send)(request());
   expect(JSON.parse(String(send.mock.calls[1][1]?.body)).global_cap*31).toBeLessThanOrEqual(3000000);
+});
+it('denies underpriced requests and unauthorised owners before reserving',async()=>{
+  const send=transport();
+  expect((await searchHandler({...env,SEARCH_CALL_MICROS:'4999'},send)(request())).status).toBe(503);
+  expect(send).not.toHaveBeenCalled();
+  expect((await searchHandler({...env,LIFE_OWNER_ID:''},send)(request())).status).toBe(403);
+  expect(send).toHaveBeenCalledTimes(1);
 });

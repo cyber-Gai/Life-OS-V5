@@ -18,9 +18,10 @@ export function parseReply(raw: string) {
 }
 
 // Standard text only. Reserve 4096 input bytes plus 4096 tokens for fixed framing.
+// Reserve the full default 30-minute cache-write premium on every input token.
 // Nanodollars per token; 96,774 microdollars per UTC day x 31 <= $3.
 export function cost(sol:boolean, output:number) {
-  return Math.ceil((8192*(sol?2000:100) + output*(sol?10000:500))/1000);
+  return Math.ceil((8192*(sol?2500:125) + output*(sol?10000:500))/1000);
 }
 export function responsesProvider(env: Env, send: typeof fetch): Generate {
   return async (prompt,tokens,signal,sol) => {
@@ -77,6 +78,7 @@ export function handler(env: Env, send = fetch, generate = responsesProvider(env
       if (!user.ok) return respond(401);
       const actor_id = (await user.json()).id;
       if (typeof actor_id !== 'string' || !uuid.test(actor_id)) return respond(401);
+      if (actor_id !== env.LIFE_OWNER_ID) return respond(403);
       let prompt = body.message;
       if (body.memory) {
         const endpoint = new URL(env.SUPABASE_URL + '/rest/v1/gai_memory');

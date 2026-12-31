@@ -10,7 +10,7 @@ export function brave(key:string,send:typeof fetch):Search {
     const response = await send('https://api.search.brave.com/res/v1/web/search',{
       method:'POST', signal, redirect:'error', cache:'no-store',
       headers:{'Content-Type':'application/json','X-Subscription-Token':key},
-      body:JSON.stringify({q,count:5,text_decorations:false,result_filter:'web',safesearch:'strict'}),
+      body:JSON.stringify({q,count:5,text_decorations:false,result_filter:['web'],safesearch:'strict'}),
     });
     if (!response.ok) throw Error();
     return (await response.json()).web?.results ?? [];
@@ -46,7 +46,7 @@ export function searchHandler(env:Env,send=fetch,provider?:Search) {
     const [daily_calls,user_cap,global_cap,charge] = [
       env.GAI_DAILY_CALLS,env.GAI_USER_MICROS,env.GAI_GLOBAL_MICROS,env.SEARCH_CALL_MICROS,
     ].map(Number);
-    if (!db || !anon || !key || !env.SEARCH_KEY || daily_calls>10000 ||
+    if (!db || !anon || !key || !env.SEARCH_KEY || charge<5000 || daily_calls>10000 ||
         ![daily_calls,user_cap,global_cap,charge].every(n=>Number.isSafeInteger(n)&&n>0)) return respond(503);
     const size=Number(req.headers.get('content-length'));
     if (!(size>0 && size<=2048)) return respond(413);
@@ -61,6 +61,7 @@ export function searchHandler(env:Env,send=fetch,provider?:Search) {
       if (!user.ok) return respond(401);
       const actor_id=(await user.json()).id;
       if (typeof actor_id!=='string' || !uuid.test(actor_id)) return respond(401);
+      if (actor_id !== env.LIFE_OWNER_ID) return respond(403);
       const reservation=await send(db+'/rest/v1/rpc/reserve_gai',{
         method:'POST',signal,redirect:'error',
         headers:{apikey:key,Authorization:'Bearer '+key,'Content-Type':'application/json'},
