@@ -296,14 +296,16 @@ function Home({ session }: { session: Session }) {
         }} />}
       {tab === 'mail' && workspace && <Mail key={ws} workspace={ws} />}
       {tab === 'gai' && workspace && loaded===ws && <Gai key={ws} workspace={workspace} data={data} kv={kv} create={act.create}>
-        <Inbox {...{ws,owned,batch,change,data,kv}} move={next=>{
+        <Inbox {...{ws,owned,batch,change,data,kv}} move={(next,id)=>{
           if(!owned.some(w=>w.id===next)||next===ws)return;
           const dest=batches[next]??blank;
-          if(batch.items.length+dest.items.length>20){alert('Review the destination inbox first. Maximum 20 items.');return}
-          setBatches(all=>({...all,[ws]:{...batch,items:[]},[next]:{...dest,items:[...dest.items,...batch.items.map(i=>({...i,chosen:false,link:''}))]}}));
+          const item=batch.items.find(i=>i.id===id);
+          if(!item||dest.busy||batch.busy||!owned.some(w=>w.id===ws))return;
+          if(dest.items.length>=20){alert('Review the destination inbox first. Maximum 20 items.');return}
+          setBatches(all=>({...all,[ws]:{...batch,items:batch.items.filter(i=>i.id!==id)},[next]:{...dest,items:[...dest.items,{...item,destination:next,chosen:false,link:''}]}}));
           setWs(next);
         }} submit={(workspaceId,entityId,entity,payload)=>{
-          if(!current.current||wsRef.current!==workspaceId||!owned.some(w=>w.id===workspaceId)) throw Error();
+          if(!current.current||wsRef.current!==ws||!owned.some(w=>w.id===ws)||!owned.some(w=>w.id===workspaceId)) throw Error();
           return engine.submit({workspaceId,entityId,entity,kind:'create',payload,baseVersion:null});
         }} handoff={draft=>{passDraft(draft);navigate('finance')}}/>
       </Gai>}

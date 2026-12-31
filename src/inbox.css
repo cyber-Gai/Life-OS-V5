@@ -182,3 +182,33 @@
     width: 48px;
   }
 }
+.captureBox > label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 12px;
+  font-size: 14px;
+}
+.captureBox > label select {
+  flex: 1;
+  min-width: 0;
+  width: 0;
+}
+.inbox .proposal summary {
+  cursor: pointer;
+  padding: 12px 0;
+  font-weight: 600;
+  color: var(--green);
+}
+.captureBox [role='status'] {
+  overflow-wrap: anywhere;
+}
+.inbox > .inboxActions {
+  flex-wrap: wrap;
+}
+.inbox .proposal details {
+  margin: 4px 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}

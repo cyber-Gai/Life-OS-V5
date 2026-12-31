@@ -111,7 +111,7 @@ with sync_playwright() as pw:
     click('Gai')
     field('Brain dump').fill('Expense: GHS 5 Bus today')
     click('Review lines')
-    field('Destination workspace').select_option(workspaces[0]['id'])
+    expect(field('Item workspace')).to_be_disabled()
     old=len(posts)
     click('Review in Money')
     click('Choose account and review')

@@ -27,9 +27,10 @@ export type Item = {
   amount: string;
   link: string;
   days: string;
+  destination?: string;
   chosen: boolean;
 };
-export type Batch = { text: string; items: Item[] };
+export type Batch = { text: string; items: Item[]; defaultId?: string; busy?: boolean; results?: string[] };
 export type MoneyDraft = {
   kind: 'expense' | 'income';
   amount: string;
