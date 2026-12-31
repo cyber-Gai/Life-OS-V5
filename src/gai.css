@@ -1,0 +1,24 @@
+.gai header,.gai .prompts,.gai .memory div{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.gai header .owl{width:58px;background:#ffda91;border-radius:50%;padding:6px}
+.gai header h1{margin:0}
+.gai header strong{font-size:14px;color:var(--green)}
+.gai .prompts{gap:6px;margin-top:8px}
+.gai .prompts button{font-size:14px;padding:6px 10px;background:none;border-color:transparent;color:var(--green)}
+.gai .prompts button:hover,.gai summary:hover{background:#e2eee6}
+.gai summary{justify-content:start;background:var(--paper);list-style:none}
+.gai summary:before{content:'+';color:var(--green);font-size:20px}
+.gai details[open] summary:before{content:'−'}
+.gai .memory{margin:18px 0}
+.gai .memory textarea{width:100%;resize:vertical}
+.gai .memory button:first-child{background:var(--green);color:white}
+.gai .memory button:nth-child(2){color:#953620}
+.gai .planner{margin-top:18px;padding-block:24px}
+.gai .planner p{margin:8px 0 15px}
+.gai .focus{background:#103f3d;color:#fffdf3;padding:20px;border-radius:12px}
+.gai .focus strong{font:540 24px/1.25 Fraunces,serif;display:block;margin-bottom:6px}
+.gai .focus p{color:#ffda91;font-weight:650}
+.gai .focus small{color:#d7eae3}
+.gai .planner li::marker{color:var(--green);font-weight:700}
+.gai .planner li{padding-left:6px}
+.gai input,.gai textarea{font-size:16px}
+@media(max-width:375px){.gai .prompts button{padding-inline:5px;font-size:13px}}

@@ -65,10 +65,13 @@ with sync_playwright() as pw:
         if url.endswith('/rpc/save_gai_memory'):
             change = route.request.post_data_json
             key = change['ws']
-            assert change['expected'] == notes.get(key, {}).get('revision')
+            if change['expected'] != notes.get(key, {}).get('revision'):
+                return route.fulfill(status=400,json={'message':'reload memory','code':'P0001'})
             revision = str(len(str(change['content'])))
             notes[key] = dict(note=change['content'], revision=revision)
             return route.fulfill(json=revision)
+        if '/tasks?' in url and 'eq.one' in url:
+            return route.fulfill(json=[dict(id='map',workspace_id='one',title='Map the weekend route',done=False,priority='High',due=None,version=1)])
         if '/projects?' in url and 'eq.two' in url:
             return route.fulfill(json=[dict(id='p',workspace_id='two',goal_id='g',title='Sprint',status='active',version=1)])
         if '/goals?' in url and 'eq.two' in url:
@@ -145,19 +148,52 @@ with sync_playwright() as pw:
         note.fill('Evenings')
         click('Save memory')
         expect(page.get_by_text('Delete memory')).to_be_enabled()
-        page.get_by_label('Use AI',exact=False).check()
-        page.get_by_label('Share this saved note',exact=False).check()
-        page.get_by_label('Message Gai').fill('Suggest')
-        click('Send to AI')
-        click('Cancel')
-        assert prompts[-1]['memory'] == '8' and 'Evenings' not in str(prompts)
-        click('Request history (1)')
-        click('Forget')
-        click('Request history (0)')
+        if os.getenv('TEST_AI'):
+            page.get_by_label('Use AI',exact=False).check()
+            page.get_by_label('Share this saved note',exact=False).check()
+            page.get_by_label('Message Gai').fill('Suggest')
+            click('Send to AI')
+            click('Cancel')
+            assert prompts[-1]['memory'] == '8' and 'Evenings' not in str(prompts)
+            click('Request history (1)')
+            click('Forget')
+            click('Request history (0)')
+        else:
+            use=page.get_by_label('Use my evening preference',exact=False)
+            expect(use).not_to_be_checked()
+            use.check()
+            expect(page.locator('.focus')).to_contain_text('evening')
+            assert not prompts and not writes
+            for width in (320,390,1300):
+                page.set_viewport_size(dict(width=width,height=844))
+                assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                if width==390 and os.getenv('PREVIEW_DIR'):
+                    page.screenshot(path=os.path.join(os.environ['PREVIEW_DIR'],'gai-review.png'),full_page=True)
+            page.set_viewport_size(dict(width=375,height=812))
+            notes['one']=dict(note='Newer revision',revision='changed')
+            note.fill('Stale edit')
+            expect(use).to_have_count(0)
+            click('Save memory')
+            expect(page.get_by_text('Memory changed',exact=False)).to_be_visible()
+            click('Refresh memory')
+            expect(note).to_have_value('Newer revision')
+            page.get_by_label('Workspace',exact=True).select_option('two')
+            click('Saved memory · across devices')
+            expect(note).to_be_enabled()
+            expect(note).to_have_value('')
+            page.get_by_label('Workspace',exact=True).select_option('one')
+            click('Saved memory · across devices')
+            expect(note).to_have_value('Newer revision')
+            assert not prompts
+            consent=page.get_by_label('Save requests',exact=False)
+            expect(consent).not_to_be_checked()
+            consent.check()
         page.once('dialog', lambda dialog: dialog.accept())
         click('Delete memory')
         expect(note).to_have_value('')
+        assert notes['one']['note'] is None
     ask('create goal Never save')
+    page.get_by_label('Goal title',exact=True).fill('Edited preview')
     click('Cancel')
     ask('add task Wrong workspace')
     page.get_by_label('Workspace',exact=True).select_option('two')
@@ -171,10 +207,11 @@ with sync_playwright() as pw:
     page.get_by_label('Due',exact=True).fill('2031-05-06')
     page.get_by_label('Priority').select_option('High')
     page.get_by_label('Goal and project').select_option(label='Fitness / Sprint')
-    click('Confirm creation')
+    page.get_by_text('Confirm creation',exact=True).evaluate('(button)=>{button.click();button.click()}')
     expect(page.get_by_text('Queued for sync.', exact=False)).to_be_visible()
     expect(page.get_by_text('High · 2031-05-06')).to_be_visible()
     page.wait_for_timeout(200)
+    assert len({w['p_op_id'] for w in writes})==1
     assert writes and writes[0]['p_workspace_id'] == 'two'
     assert writes[0]['p_payload'] == dict(title='Read book',due='2031-05-06',priority='High',project_id='p')
     click('Tasks')

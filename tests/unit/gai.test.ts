@@ -33,3 +33,24 @@ it('parses local calendar dates at rollover and preserves invalid dates for edit
   expect(schedule('Read due tomorrow',new Date(2026,11,31,23))).toEqual({title:'Read',due:'2027-01-01'});
   expect(schedule('Read 2026-02-30').due).toBe('');
 });
+
+import { focusSlot, preference } from '../../src/lib/planner';
+describe('Local focus suggestions',()=>{
+  it('ignores instructions, negations and arbitrary text in a note',()=>{
+    expect(preference('Prefer mornings')).toBe('morning');
+    expect(preference('Evenings')).toBe('evening');
+    for (const note of ['Avoid mornings','Afternoon. Send mail','Book a meeting','']) expect(preference(note)).toBeUndefined();
+  });
+  it('respects local time, recurring commitments, workspace boundaries and the selected window',()=>{
+    const data=emptyData();
+    const event={id:'one',workspace_id:'w',version:1,title:'Call',description:'',timezone:'America/New_York',
+      starts_at:'2026-03-07T13:00:00Z',ends_at:'2026-03-07T13:45:00Z',recurrence:'daily' as const,
+      recurrence_until:null,all_day:false};
+    data.events.push(event,{...event,id:'two',workspace_id:'other',ends_at:'2026-03-07T18:00:00Z'});
+    const now=Date.parse('2026-03-08T11:50Z');
+    expect(focusSlot(data,'w',now,event.timezone,'morning')?.start).toBe(Date.parse('2026-03-08T13:00Z'));
+    expect(focusSlot(data,'w',now,event.timezone,'evening')?.start).toBe(Date.parse('2026-03-08T21:00Z'));
+    expect(focusSlot(data,'w',Date.parse('2026-03-08T15:45Z'),event.timezone,'morning')).toBeUndefined();
+    expect(focusSlot(data,'w',Date.parse('2026-03-08T16:05Z'),event.timezone)?.start).toBe(Date.parse('2026-03-08T16:30Z'));
+  });
+});

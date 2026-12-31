@@ -22,3 +22,28 @@ export function schedule(title: string, now = new Date()) {
   if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0,10) !== due) return {title,due:''};
   return {title:match[1].trim(),due};
 }
+
+import { dayBounds, dayInZone, zonedToUtc } from './dates';
+import { expandAll } from './recurrence';
+
+const windows = {
+  morning: [8,12], afternoon: [12,17], evening: [17,21], daytime: [8,21],
+} as const;
+export type Preference = Exclude<keyof typeof windows,'daytime'>;
+
+// Only a standalone preference is meaningful. Never interpret a note as a command.
+export function preference(note:string):Preference|undefined {
+  return /^(?:prefer )?(morning|afternoon|evening)s?\.?$/i.exec(note.trim())?.[1].toLowerCase() as Preference|undefined;
+}
+
+export function focusSlot(data:Data, workspace:string, now:number, zone:string, prefer?:Preference) {
+  const day=dayInZone(now,zone);
+  const [from,to]=windows[prefer ?? 'daytime'];
+  const events=expandAll(data.events.filter(e=>e.workspace_id===workspace),...dayBounds(day,zone));
+  const stop=zonedToUtc(day,to,0,zone);
+  const step=30*60000;
+  for(let start=zonedToUtc(day,from,0,zone); start+step<=stop; start+=step) {
+    if(start>=now && !events.some(e=>e.start<start+step && e.end>start))
+      return {start,end:start+step};
+  }
+}

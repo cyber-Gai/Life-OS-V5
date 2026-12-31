@@ -23,7 +23,7 @@ Only task and goal drafts can be confirmed through the existing create action. T
 
 ## M4 — explicit workspace memory
 
-Stage supabase/migrations/0005_memory.sql before enabling VITE_GAI_MEMORY=true. A workspace owner can maintain one note of up to 300 characters. Server-side version checks reject stale edits. Delete clears text and keeps a revision fence. Offline or reconnect drops unsaved drafts and selection. Refresh to see other devices' changes. No offline note writes. Sharing requires explicit selection per AI request. The server reads only the chosen revision as the authenticated caller and accounts for the note in the input cap. Local history may retain model replies until cleared.
+The live Life OS schema already includes the reviewed memory RPC and owner-only policy. Do not replay SQL. Production enables the memory editor by default. Set VITE_GAI_MEMORY=false on incompatible backends, or true in development for a prepared backend. Open Saved memory to load a note. Only standalone morning, afternoon or evening preferences affect local planning, and only when checked. Free slots use the device view of local calendar events, including repeats, in half-hour steps between 08:00 and 21:00. Nothing is booked. Other note text is reference only. A workspace owner can maintain one note of up to 300 characters. Server-side version checks reject stale edits. Delete clears text and keeps a revision fence. Offline or reconnect drops unsaved drafts and selection. Refresh to see other devices' changes. No offline note writes. Sharing requires explicit selection per AI request. The server reads only the chosen revision as the authenticated caller and accounts for the note in the input cap. Local history may retain model replies until cleared.
 
 ## Today, calendar and habits
 
@@ -41,7 +41,7 @@ Local gates passed with 239 tests and a Chromium fixture smoke test. To reproduc
 
 In another terminal run `python tests/gai_smoke.py`. Set CHROMIUM for a custom browser path. The test intercepts backend requests, checks cancel, workspace isolation, confirmation, Tasks visibility, history reload and clear.
 
-Run tests/today_smoke.py and tests/design_smoke.py on the fixture production build. Use TEST_AGENDA=true with tests/gai_smoke.py for recurring events, overlap, logs and export. For the second browser check build with VITE_GAI_ENABLED=true VITE_GAI_MEMORY=true VITE_AGENDA=true and run the same script with TEST_AI=true TEST_MEMORY=true TEST_AGENDA=true. The fake endpoint verifies the one-message payload and draft cancellation.
+Run TEST_MEMORY=true TEST_AGENDA=true python tests/gai_smoke.py for the local planner and note conflict checks. Run tests/today_smoke.py and tests/design_smoke.py on the fixture production build. Use TEST_AGENDA=true with tests/gai_smoke.py for recurring events, overlap, logs and export. For the second browser check build with VITE_GAI_ENABLED=true VITE_GAI_MEMORY=true VITE_AGENDA=true and run the same script with TEST_AI=true TEST_MEMORY=true TEST_AGENDA=true. The fake endpoint verifies the one-message payload and draft cancellation.
 
 ## Read-only Gmail candidate
 

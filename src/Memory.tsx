@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from './lib/supabase';
 
+import { preference, type Preference } from './lib/planner';
+
 type Note = { revision: string; note: string | null };
-export function Memory({ workspace, remote, selected, select, pending }: {
-  workspace: string; remote: boolean; selected?: string; select: (revision?: string) => void; pending: boolean;
+export function Memory({ workspace, remote, selected, select, pending, local, choose }: {
+  local?:Preference; choose:(value?:Preference)=>void; workspace: string; remote: boolean; selected?: string; select: (revision?: string) => void; pending: boolean;
 }) {
+  const [opened,setOpened] = useState(false);
   const [saved, setSaved] = useState<Note>();
   const [draft, setDraft] = useState('');
   const [ready, setReady] = useState(false);
@@ -14,6 +17,7 @@ export function Memory({ workspace, remote, selected, select, pending }: {
   const load = useCallback(async () => {
     const ticket = ++sequence.current;
     select(undefined);
+    choose(undefined);
     setReady(false);
     setSaved(undefined);
     setDraft('');
@@ -27,9 +31,10 @@ export function Memory({ workspace, remote, selected, select, pending }: {
     setDraft(data?.note ?? '');
     setStatus('');
     setReady(true);
-  }, [workspace,select]);
+  }, [workspace,select,choose]);
 
   useEffect(() => {
+    if (!opened) return;
     void load();
     window.addEventListener('online',load);
     window.addEventListener('offline',load);
@@ -38,28 +43,32 @@ export function Memory({ workspace, remote, selected, select, pending }: {
       window.removeEventListener('online',load);
       window.removeEventListener('offline',load);
     };
-  }, [load]);
+  }, [load,opened]);
 
   async function save(content: string | null) {
     if (!ready || !navigator.onLine || pending) return;
     const ticket = ++sequence.current;
     setReady(false);
     select(undefined);
+    choose(undefined);
     setStatus('Saving…');
     const { error } = await supabase.rpc('save_gai_memory', {
       ws:workspace, expected:saved?.revision ?? null, content,
     });
     if (ticket !== sequence.current) return;
+    if (error?.message.includes('reload memory')) { setStatus('Memory changed on another device. Refresh before editing again.'); return; }
     if (error) { setStatus('Save unconfirmed. Refresh to check the latest version.'); return; }
     await load();
+    if(sequence.current===ticket+1) setStatus(previous=>previous || (content===null?'Memory deleted.':'Memory saved.'));
   }
 
+  const period = ready && saved?.note && saved.note===draft ? preference(saved.note) : undefined;
   return <>
-    <details>
+    <details className="memory" onToggle={e=>{if(e.currentTarget.open) setOpened(true)}}>
       <summary>Saved memory · across devices</summary>
-      <p>One private note for this workspace. Changes require a connection. Refresh or reconnect discards unsaved edits.</p>
-      <textarea aria-label="Memory note" style={{width:'95%'}} maxLength={300} disabled={!ready || pending}
-        value={draft} onChange={e => { select(undefined); setDraft(e.target.value); }} />
+      <p>One private note for this workspace. Changes require a connection. Refresh or reconnect discards unsaved edits. To choose a local focus time, save just “Mornings”, “Afternoons” or “Evenings”. Other notes stay available for reference.</p>
+      <textarea aria-label="Memory note" rows={3} maxLength={300} disabled={!ready || pending}
+        value={draft} onChange={e => { choose(undefined); select(undefined); setDraft(e.target.value); }} />
       <div>
         <button disabled={!ready || pending || !draft.trim() || draft.trim() === saved?.note}
           onClick={() => void save(draft.trim())}>Save memory</button>{' '}
@@ -69,6 +78,8 @@ export function Memory({ workspace, remote, selected, select, pending }: {
       </div>
       <p aria-live="polite">{status}</p>
     </details>
+    {!remote && period && <p><label><input type="checkbox" checked={local===period}
+      onChange={e=>choose(e.target.checked?period:undefined)}/> Use my {period} preference for this local plan</label></p>}
     {remote && ready && saved?.note && draft === saved.note &&
       <p><label><input type="checkbox" disabled={pending} checked={selected === saved.revision}
         onChange={e => select(e.target.checked ? saved.revision : undefined)} />
