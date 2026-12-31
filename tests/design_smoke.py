@@ -45,8 +45,34 @@ with sync_playwright() as pw:
     for width, height, view in [(1360,940,'desktop'), (768,900,None), (320,700,None), (390,844,'mobile')]:
         page.set_viewport_size(dict(width=width,height=height))
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        nav = page.get_by_role('navigation')
+        names = ['Goals','Gai','Tasks'] if width <= 920 else ['Goals','Tasks','Gai']
+        expect(nav.get_by_role('button')).to_have_text(names)
+        if width > 920:
+            assert nav.bounding_box()['y'] < 80
+            continue
+        original = nav.bounding_box()
+        owl = nav.locator('.owl').bounding_box()
+        assert abs(owl['x'] + owl['width']/2 - width/2) < 1 and owl['width'] >= 60
+        assert original['y'] > height - 110
         if view and os.getenv('PREVIEW_DIR'):
-            page.screenshot(path=os.path.join(os.environ['PREVIEW_DIR'],'life-os-'+view+'.png'),full_page=True)
+            page.mouse.move(0,0)
+            page.screenshot(path=os.path.join(os.environ['PREVIEW_DIR'],'life-os-mobile-dock.png'))
+        page.evaluate('window.scrollTo(0,document.body.scrollHeight)')
+        assert page.evaluate('scrollY > 0') and nav.bounding_box() == original
+        last = page.get_by_text('Add standalone project').bounding_box()
+        assert last['y'] + last['height'] < owl['y']
+        for name in ['Gai','Tasks','Goals']:
+            tab = nav.get_by_role('button',name=name,exact=True)
+            tab.click()
+            expect(tab).to_have_attribute('aria-pressed','true')
+            assert page.evaluate('scrollY === 0')
+            assert nav.bounding_box() == original
+            if name == 'Tasks':
+                page.get_by_placeholder('Add a task').focus()
+                expect(nav).to_be_hidden()
+                page.get_by_placeholder('Add a task').blur()
+                expect(nav).to_be_visible()
     page.get_by_label('Account',exact=True).click()
     page.keyboard.press('Escape')
     expect(page.get_by_text('Sign out',exact=True)).to_be_hidden()
@@ -68,4 +94,6 @@ with sync_playwright() as pw:
     page.get_by_label('Workspace',exact=True).select_option('two')
     expect(page.get_by_role('checkbox')).to_have_count(0)
     expect(page.get_by_text('Stretch')).to_have_count(0)
+    page.context.unroute_all(behavior="wait")
+    browser.close()
     print('Responsive workspace and offline controls passed')

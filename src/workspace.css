@@ -493,20 +493,86 @@ input:checked:after {
   .top {
     flex-wrap: wrap;
     gap: 6px 12px;
-    padding: 12px 4% 0;
+    padding: max(10px, env(safe-area-inset-top)) 4% 10px;
   }
-  nav {
-    order: 3;
-    width: 100%;
-    justify-content: space-evenly;
+  :root {
+    --dock-gap: max(14px, env(safe-area-inset-bottom));
+    --clearance: calc(108px + var(--dock-gap));
+    scroll-padding-bottom: var(--clearance);
+  }
+  :root:has(.top nav button:nth-child(4)) {
+    --clearance: calc(158px + var(--dock-gap));
+  }
+  .shell { padding-bottom: var(--clearance); }
+  .top nav {
+    position: fixed;
+    z-index: 4;
+    bottom: var(--dock-gap);
+    left: max(14px, env(safe-area-inset-left));
+    right: max(14px, env(safe-area-inset-right));
+    max-width: 440px;
+    margin-inline: auto;
+    padding: 7px 10px;
+    display: grid;
+    grid-template-columns: 1fr 1fr 82px 1fr 1fr;
     gap: 0;
+    overflow: visible;
+    border-radius: 32px;
+    background: #103f3d;
+    box-shadow: 0 6px 24px #072f2d36;
   }
-  nav button {
-    height: 50px;
-    flex: 1;
-    flex-shrink: 0;
-    min-width: max-content;
+  .top nav button {
+    grid-column: span 2;
+    height: 56px;
+    padding: 4px;
+    border: none;
+    border-radius: 24px;
+    flex-direction: column;
+    gap: 2px;
+    color: #ecf7f0;
+    font-size: 13px;
+    font-weight: 550;
+    background: transparent;
   }
+  .top nav button[aria-pressed='true'] {
+    background: #28615a;
+    font-weight: 750;
+    color: #ffda91;
+  }
+  .top nav button:focus-visible {
+    outline-color: #ffc663;
+    outline-offset: 0;
+  }
+  .top nav .tab-gai {
+    grid-column: 3;
+    position: relative;
+    justify-content: end;
+    font-weight: 700;
+    background: none;
+  }
+  .tab-gai .owl {
+    position: absolute;
+    bottom: 20px;
+    width: 66px;
+    padding: 7px;
+    background: #ffcf80;
+    border-radius: 50%;
+    border: 4px solid #103f3d;
+  }
+  .tab-gai[aria-pressed='true'] .owl {
+    outline: 3px solid #ffc663;
+    background: #fff6db;
+  }
+  .top nav button:nth-child(n+4) {
+    height: 44px;
+    grid-column: span 2;
+  }
+  .top nav button:nth-child(5) { grid-column: 4 / 6; }
+  /* Give editing and modal controls the full viewport on small screens. */
+  .shell:has(input:not([type=checkbox]):focus, textarea:focus, dialog[open], [aria-modal=true]) nav {
+    display: none;
+  }
+  .shell input, .shell textarea { font-size: 16px; }
   .brand {
     font-size: 21px;
     gap: 4px;

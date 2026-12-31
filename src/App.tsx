@@ -67,6 +67,19 @@ function Home({ session }: { session: Session }) {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [ws, setWs] = useState('');
   const [tab, setTab] = useState<'goals' | 'tasks' | 'agenda' | 'mail' | 'gai'>('goals');
+  const [mobile,setMobile] = useState(() => matchMedia('(max-width: 920px)').matches);
+  useEffect(() => {
+    const query = matchMedia('(max-width: 920px)');
+    const resize = () => setMobile(query.matches);
+    query.addEventListener('change', resize);
+    return () => query.removeEventListener('change', resize);
+  }, []);
+  const tabs = mobile ? ['goals','gai','tasks'] as const : ['goals','tasks','gai'] as const;
+  function navigate(next: typeof tab) {
+    setTab(next);
+    if (mobile) window.scrollTo(0,0);
+  }
+
   const [loaded, setLoaded] = useState('');
   const [data, setData] = useState<Data>(emptyData());
   const [allMuts, setMuts] = useState<Mutation[]>([]);
@@ -203,11 +216,11 @@ function Home({ session }: { session: Session }) {
           </div>
         </details>
         <nav aria-label="Main">
-          {(['goals','tasks','gai'] as const).map(t=><button key={t} onClick={()=>setTab(t)} aria-pressed={tab===t}>
+          {tabs.map(t=><button key={t} className={'tab-'+t} onClick={()=>navigate(t)} aria-pressed={tab===t}>
             {t==='gai'?<Owl/>:<Icon name={t}/>}{t==='goals'?'Goals':t==='tasks'?'Tasks':'Gai'}
           </button>)}
-          {import.meta.env.VITE_MAIL_ENABLED === 'true' && <button onClick={()=>setTab('mail')} aria-pressed={tab==='mail'}>Gmail</button>}
-          {agendaEnabled && <button onClick={()=>setTab('agenda')} aria-pressed={tab==='agenda'}>Agenda</button>}
+          {import.meta.env.VITE_MAIL_ENABLED === 'true' && <button onClick={()=>navigate('mail')} aria-pressed={tab==='mail'}>Gmail</button>}
+          {agendaEnabled && <button onClick={()=>navigate('agenda')} aria-pressed={tab==='agenda'}>Agenda</button>}
         </nav>
       </header>
       <div className="content">
