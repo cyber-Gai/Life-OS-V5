@@ -24,6 +24,7 @@ import { GoalsView, TasksView, type Actions } from './views';
 
 declare const __BUILD_ID__: string;
 
+import {Theme} from './Theme';
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [ready, setReady] = useState(false);
@@ -229,7 +230,7 @@ function Home({ session }: { session: Session }) {
         <details className="profile menu">
           <summary aria-label="Account">{session.user.email?.[0].toUpperCase() ?? 'U'}</summary>
           <div className="pop">
-            <small>{session.user.email}</small>
+            <small>{session.user.email}</small><Theme/>
             <button onClick={()=>signOut(false)}>Sign out</button>
             <button className="danger" onClick={()=>confirm('Sign out and erase this account’s local data from this device?') && signOut(true)}>Sign out &amp; clear device</button>
           </div>
@@ -296,7 +297,7 @@ function Home({ session }: { session: Session }) {
           setBatches(all=>({...all,[ws]:{...all[ws],items:(all[ws]?.items??[]).filter(i=>i.id!==id)}}));
         }} />}
       {tab === 'mail' && workspace && <Mail key={ws} workspace={ws} />}
-      {tab === 'gai' && workspace && loaded===ws && <Gai openTasks={()=>navigate('tasks')} complete={owned.some(w=>w.id===ws)?row=>exclusive(async()=>{
+      {tab === 'gai' && workspace && loaded===ws && <Gai today={()=>navigate('agenda')} openTasks={()=>navigate('tasks')} complete={owned.some(w=>w.id===ws)?row=>exclusive(async()=>{
         const [cache,queue]=await Promise.all([loadCache(kv,ws),outbox.list()]);
         if(!current.current || wsRef.current!==ws || !unchanged(row,cache.tasks,ws) ||
           queue.some(m=>m.workspaceId===ws && m.entity==='tasks' && m.entityId===row.id)) throw Error();
@@ -316,7 +317,7 @@ function Home({ session }: { session: Session }) {
         }} handoff={draft=>{passDraft(draft);navigate('finance')}}/>
       </Gai>}
       {tab === 'agenda' && agendaEnabled && workspace && loaded === ws &&
-        <Agenda context={owned.some(w=>w.id===ws)?kv:undefined} key={ws} homeVisit={homeVisit} uid={uid} workspace={workspace} data={data} act={act}
+        <Agenda talk={()=>navigate('gai')} context={owned.some(w=>w.id===ws)?kv:undefined} key={ws} homeVisit={homeVisit} uid={uid} workspace={workspace} data={data} act={act}
           log={(id, payload) => {
             if (wsRef.current !== ws) throw Error('Changed workspace');
             return engine.submit({entity:'habit_logs', kind:'create', entityId:id, workspaceId:ws, baseVersion:null, payload});

@@ -1,0 +1,85 @@
+"""Two isolated browser contexts. Only synthetic storage and no external requests."""
+import os
+from playwright.sync_api import sync_playwright,expect
+
+row={'revision':None,'turns':[]}
+calls=[]
+def handle(r):
+    url=r.request.url
+    if url.startswith('http://127.0.0.1:4174/'):return r.continue_()
+    if not url.startswith('https://fixture.invalid/'):return r.abort()
+    if url.endswith('/ensure_default_workspaces'):
+        return r.fulfill(json=[dict(id='one',name='Personal',kind='personal',owner_id='fixture'),dict(id='two',name='Other')])
+    if '/gai_conversation?' in url:
+        assert 'eq.one' in url
+        return r.fulfill(json=[row] if row['revision'] else [])
+    if url.endswith('/change_gai_conversation'):
+        body=r.request.post_data_json
+        calls.append(body)
+        assert body['ws']=='one'
+        if body['expected']!=row['revision']:return r.fulfill(status=409,json={})
+        if body['operation']=='clear':row['turns']=[]
+        else:row['turns'].append(dict(question=body['question'],answer=body['answer']))
+        row['revision']=str(len(calls))
+        return r.fulfill(json=row['revision'])
+    if r.request.method=='GET':return r.fulfill(json=[])
+    raise AssertionError('Unexpected request')
+
+with sync_playwright() as pw:
+    browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM'))
+    def start(width):
+        p=browser.new_page(viewport=dict(width=width,height=812),service_workers='block',color_scheme='light')
+        p.set_default_timeout(4500)
+        p.context.route('**/*',handle)
+        p.on('dialog',lambda d:d.accept())
+        p.add_init_script("""localStorage.setItem('sb-fixture-auth-token',JSON.stringify({
+        access_token:'fixture',refresh_token:'fixture',expires_at:Math.floor(Date.now()/1000)+3600,
+        user:{id:'fixture',email:'test@example.invalid'}}))""")
+        p.goto('http://127.0.0.1:4174/')
+        expect(p.locator('.today')).to_be_visible()
+        p.emulate_media(color_scheme='dark')
+        expect(p.locator('html')).to_have_attribute('data-theme','dark')
+        p.locator('.profile summary').click()
+        p.get_by_label('Appearance').select_option(label='Light')
+        p.reload()
+        expect(p.locator('html')).to_have_attribute('data-theme','light')
+        p.locator('.profile summary').click()
+        p.get_by_label('Appearance').select_option(label='Dark')
+        p.locator('.profile summary').click()
+        p.get_by_role('button',name='Talk to Gai').click()
+        assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
+        p.screenshot(path='../companion'+str(width)+'.png')
+        return p
+    def resume(p):
+        p.get_by_role('button',name='Memory',exact=True).click()
+        p.get_by_text('Continue & save across devices').click()
+        expect(p.locator('.chatNotice')).to_contain_text('Saving across devices')
+    def ask(p,text):
+        p.get_by_label('Message Gai').fill(text)
+        p.get_by_role('button',name='Ask',exact=True).click()
+        expect(p.get_by_label('Message Gai')).to_have_value('')
+    a=start(320)
+    ask(a,'summary')
+    assert not calls
+    resume(a)
+    ask(a,'show my tasks')
+    assert len(calls)==1 and len(row['turns'])==1
+    b=start(1280)
+    resume(b)
+    expect(b.locator('.mine')).to_have_text('show my tasks')
+    ask(b,'create goal Read')
+    expect(b.get_by_label('Goal title')).to_be_visible()
+    b.get_by_role('button',name='Cancel',exact=True).click()
+    ask(a,'summary')
+    expect(a.locator('.chatNotice')).to_contain_text('Sync paused')
+    resume(a)
+    expect(a.locator('.mine')).to_have_text(['show my tasks','create goal Read'])
+    expect(a.get_by_label('Goal title')).to_have_count(0)
+    a.get_by_role('button',name='Memory',exact=True).click()
+    a.get_by_text('Erase saved chat').click()
+    expect(a.locator('.chatNotice')).to_contain_text('erased')
+    assert not row['turns']
+    a.get_by_label('Workspace',exact=True).select_option('two')
+    expect(a.get_by_text('Continue & save across devices')).to_have_count(0)
+    browser.close()
+    print('Theme persistence, opt-in, continuation, stale save, no action replay and erase passed')

@@ -18,8 +18,8 @@ import { supabase } from './lib/supabase';
 const available = import.meta.env.VITE_GAI_ENABLED === 'true';
 type Turn = { question: string; answer: string };
 
-export function Gai({ complete,openTasks,initialDump, workspace, data, create, kv, children }: {
-  complete?: (row:Task)=>Promise<void>; openTasks:()=>void;
+export function Gai({ today,complete,openTasks,initialDump, workspace, data, create, kv, children }: {
+  today:()=>void; complete?: (row:Task)=>Promise<void>; openTasks:()=>void;
   initialDump:boolean; children?:React.ReactNode;
   workspace: Workspace; data: Data; create: Actions['create']; kv: KV;
 }) {
@@ -71,6 +71,50 @@ export function Gai({ complete,openTasks,initialDump, workspace, data, create, k
     }finally{confirming.current=false;setBusy(false)}
   }
 
+  const canSync=!!complete && import.meta.env.VITE_GAI_CONVERSATION==='true';
+  const [cloud,setCloud]=useState<{revision:string|null}>();
+  const [cloudNotice,notify]=useState('');
+  const tools=useRef<HTMLDetailsElement>(null);
+
+  async function resume(){
+    if(!canSync||busy||pending||review||response?.draft)return;
+    if(question && !confirm('Replace this screen with saved chat? Unsynced exchanges will leave this view.'))return;
+    setBusy(true);
+    try{
+      const {data:row,error}=await supabase.from('gai_conversation').select('revision,turns')
+        .eq('workspace_id',workspace.id).maybeSingle();
+      if(error)throw error;
+      const prior:Turn[]=row?.turns??[];
+      setTurns(prior.slice(0,-1));
+      const last=prior.at(-1);
+      setQuestion(last?.question??'');
+      setResponse(last?{text:last.answer}:undefined);
+      setRemote(false);setSol(false);selectMemory(undefined);
+      setCloud({revision:row?.revision??null});
+      notify('');
+      if(tools.current)tools.current.open=false;
+    }catch{notify('Could not load saved chat. Reconnect and try again.')}
+    finally{setBusy(false)}
+  }
+  async function saveCloud(turn?:Turn){
+    if(!cloud||!canSync)return;
+    const {data:rev,error}=await supabase.rpc('change_gai_conversation',{
+      ws:workspace.id,expected:cloud.revision,operation:turn?'append':'clear',...turn
+    });
+    if(error||!rev)throw Error();
+    setCloud({revision:rev});
+  }
+  async function erase(){
+    if(!cloud?.revision||busy||pending||review||response?.draft||
+      !confirm('Erase saved chat for this workspace across devices? Separate local history and saved memory stay intact.'))return;
+    setBusy(true);
+    try{
+      await saveCloud();
+      setCloud(undefined);setTurns([]);setQuestion('');setResponse(undefined);notify('Saved chat erased.');
+    }catch{setCloud(undefined);notify('Erase unconfirmed. Reload saved chat before retrying.')}
+    finally{setBusy(false)}
+  }
+
   async function ask() {
     if (!input.trim() || busy || pending || response?.draft) return;
     const controller = new AbortController();
@@ -117,6 +161,10 @@ export function Gai({ complete,openTasks,initialDump, workspace, data, create, k
       } else result = reply(input, data, workspace.id);
       if (controller.signal.aborted) return;
       setResponse(result);
+      if(cloud && canSync){
+        try{await saveCloud({question:input,answer:result.text})}
+        catch{setCloud(undefined);notify('Sync paused. Last save unconfirmed. Reload saved chat to check.')}
+      }
       if (remember && ready) await store([...history, { question: input, answer: result.text }].slice(-20));
       setInput('');
     } catch {
@@ -193,20 +241,30 @@ export function Gai({ complete,openTasks,initialDump, workspace, data, create, k
     return ()=>{view?.removeEventListener('scroll',resize);view?.removeEventListener('resize',resize);window.removeEventListener('resize',resize)};
   },[dump]);
   useEffect(()=>{
-    if(!dump && stream.current) stream.current.scrollTop=stream.current.scrollHeight;
+    if(!dump && stream.current) stream.current.scrollTop=tools.current?.open && !question?0:stream.current.scrollHeight;
   },[question,response,dump]);
   return <section ref={room} className="gai chatRoom">
     <header className="gaiIntro"><Owl/><h1>Gai</h1>
-      <button aria-pressed={!dump} onClick={()=>mode(false)}>Ask Gai</button>
-      <button aria-pressed={dump} disabled={!!review||pending||busy||!!response?.draft} onClick={()=>{mode(true);setRemote(false);setSol(false);selectMemory(undefined)}}>Brain dump</button>
+      <button disabled={busy||pending||!!review||!!response?.draft} onClick={today}>Today</button>
+      <button title="Ask Gai" aria-pressed={!dump} onClick={()=>{mode(false);if(tools.current)tools.current.open=false}}>Talk</button>
+      <button onClick={()=>{mode(false);if(tools.current)tools.current.open=true;requestAnimationFrame(()=>{if(stream.current)stream.current.scrollTop=0})}}>Memory</button>
+      <button title="Brain dump" aria-pressed={dump} disabled={!!review||pending||busy||!!response?.draft} onClick={()=>{mode(true);setRemote(false);setSol(false);selectMemory(undefined)}}>Actions</button>
     </header>
     <div className="thread" hidden={!dump}>{children}</div>
     <div className="thread" aria-label="Conversation" role="region" tabIndex={0} hidden={dump} ref={stream}>
-      <details className="tools"><summary>Daily plan · Memory · History</summary>
+      <details ref={tools} className="tools"><summary>Daily plan · Memory · History</summary>
     {(import.meta.env.VITE_GAI_MEMORY === 'true' || (import.meta.env.PROD && import.meta.env.VITE_GAI_MEMORY === undefined)) &&
       <Memory local={local} choose={choose} workspace={workspace.id} remote={remote} selected={memory} select={selectMemory} pending={pending} />}
     <Planner local={local} data={data} workspace={workspace.id} />
     {import.meta.env.VITE_SEARCH_ENABLED === "true" && <WebSearch workspace={workspace.id} />}
+    {canSync && <section className="syncChat"><h3>Private chat · {workspace.name}</h3>
+      <p>Continue across devices and save the next questions and replies here, including canceled previews. Keeps the latest 20. Saving stops when you leave Gai. Previous local history stays on this device. Chat history is never sent to AI.</p>
+      <button disabled={busy||pending||!!review||!!response?.draft} onClick={resume}>{cloud?'Reload saved chat':'Continue & save across devices'}</button>
+      {cloud && <>
+        <button disabled={pending||busy} onClick={()=>{setCloud(undefined);notify('Saving stopped. Saved chat remains available.')}}>Stop saving</button>
+        <button disabled={pending||busy||!!review||!!response?.draft||!cloud.revision} onClick={erase}>Erase saved chat</button>
+      </>}
+    </section>}
     <p><label><input type="checkbox" disabled={!ready || pending || busy}
       checked={remember} onChange={e => setRemember(e.target.checked)} /> Save requests and replies on this device while Gai is open</label></p>
     <p>Save up to 20 exchanges per workspace, including canceled previews. Reuse copies a request for editing.</p>
@@ -222,13 +280,17 @@ export function Gai({ complete,openTasks,initialDump, workspace, data, create, k
 
       </details>
       {!question && !turns.length && <div className="welcome"><Owl/><h2>What’s on your mind?</h2>
-        <p>Ask about open tasks or start a goal. For a mix of ideas, try Brain dump.</p>
+        <p>Ask about open tasks or start a goal. For a mix of ideas, open Actions → Brain dump.</p>
     {!remote && !response?.draft && <div className="prompts">
       {['Summary','Add task','Create goal'].map(label=><button key={label} disabled={pending || busy}
         onClick={()=>{setInput(label+(label==='Summary'?'':' ')); editor.current?.focus()}}>
         {label}</button>)}
     </div>}
 
+        {canSync && !cloud && <button className="resume" disabled={busy||pending} onClick={()=>{
+          if(tools.current)tools.current.open=true;
+          room.current?.querySelector('.syncChat')?.scrollIntoView({block:'center'});
+        }}>Continue a saved conversation</button>}
       </div>}
       {turns.map((t,i)=><div key={i}><p className="mine">{t.question}</p><p className="theirs">{t.answer}</p></div>)}
       {question && <p className="mine">{question}</p>}
@@ -262,7 +324,8 @@ export function Gai({ complete,openTasks,initialDump, workspace, data, create, k
       <button onClick={dismiss}>Cancel</button>
     </fieldset>}
     </div>
-    <div hidden={dump} className="composer" onMouseDown={e=>{
+    {!dump && (cloudNotice||cloud) && <small className="chatNotice" aria-live="polite">{cloudNotice||'Saving across devices · '+workspace.name}</small>}
+    <div hidden={dump} className="composer"  onMouseDown={e=>{
       if(document.activeElement===editor.current && (e.target as Element).closest('label')) e.preventDefault();
     }}>
       {available && (localCommand || intent || why || review) && <small>Local review · No AI charge</small>}

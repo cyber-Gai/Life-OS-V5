@@ -1,0 +1,45 @@
+.appearance{display:grid;gap:5px;padding:10px 0;font-weight:600}
+.appearance select{width:100%;min-height:44px}
+:root[data-theme=dark]{
+  color-scheme:dark;--ink:#e9f4ec;--muted:#aec4bc;--green:#83dfc1;--rule:#364d49;
+  --paper:#1a2c2a;color:var(--ink);background:#101d1c
+}
+[data-theme=dark] :is(button,input,textarea,select,dialog,.pop,.composer,.finance .receipts,.proposal,.tools summary,.gai summary){
+  color:var(--ink);background-color:var(--paper);border-color:var(--rule)
+}
+[data-theme=dark] :is(.hero,.gai .focus,.chatRoom header.gaiIntro,.top nav.dock){background-color:#0e4844;color:white}
+[data-theme=dark] :is(.primary,.gai .mine,.composer button,.gai .memory button:first-child,button[aria-pressed=true]:not(.brand)){
+  background:#91dfc1;color:#0b3128
+}
+[data-theme=dark] :is(.brief,.chatRoom .theirs,.chatRoom [role=status],.captureBox .nudge,.life button:hover,.gai summary:hover,.prompts button:hover){
+  background:#203d36!important;color:var(--ink)
+}
+[data-theme=dark] .brief small{color:var(--muted)}
+[data-theme=dark] :is(.danger,.gai .memory button:nth-child(2),[role=alert]){color:#ffb59e}
+[data-theme=dark] :is(.top nav.dock button,.chatRoom header.gaiIntro button:not([aria-pressed=true])){background:transparent;color:white}
+[data-theme=dark] .top nav.dock button[aria-pressed=true]{color:#ffda91}
+[data-theme=dark] :focus-visible{outline-color:#ffda91}
+[data-theme=dark] .chatRoom.typing{background:#101d1c}
+[data-theme=dark] .chatRoom .composer label{color:var(--ink)}
+.chatRoom.gai .gaiIntro{display:flex;justify-content:space-between;gap:0}
+.chatRoom .gaiIntro h1{font-size:20px}
+.chatRoom .gaiIntro button{font-size:14px;padding-inline:8px}
+.syncChat{background:var(--paper);padding:16px;border:1px solid var(--rule);border-radius:16px;margin-block:14px}
+.syncChat button{margin:4px;min-height:44px}
+.chatNotice{padding:6px 12px;color:var(--muted)}
+@media(max-width:420px){
+ .chatRoom.gai .gaiIntro h1{display:none}
+ .chatRoom.gai .gaiIntro button{font-size:13px;padding-inline:5px}
+ .chatRoom.gai .gaiIntro .owl{width:29px}
+}
+[data-theme=dark] :is(summary,.gai summary,fieldset,.gai .tools>summary,.life button){background-color:var(--paper);color:var(--ink);border-color:var(--rule)}
+[data-theme=dark] .profile summary{background:#ffe1ae;color:#563813}
+[data-theme=dark] .chatRoom .prompts button{color:var(--green)}
+[data-theme=dark] .events strong,[data-theme=dark] [role=alert]{color:#ffc292!important}
+[data-theme=dark] input::placeholder,[data-theme=dark] textarea::placeholder{color:#a8beb7}
+[data-theme=dark] .chatRoom .composer button{color:#0b3128}
+[data-theme=dark] .chatRoom .composer button:not(:disabled){background:#91dfc1}
+.chatRoom .welcome .resume{margin-top:10px;border:none;color:var(--green);background:transparent;text-decoration:underline;text-underline-offset:4px}
+[data-theme=dark] .top .profile.menu>summary{background:#ffe1ae;color:#563813}
+[data-theme=dark] .welcome .owl{background:#ffda91;border-radius:50%;padding:9px}
+[data-theme=dark] .brief .primary{color:#0b3128;background:#91dfc1}

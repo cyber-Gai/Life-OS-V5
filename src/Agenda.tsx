@@ -39,10 +39,10 @@ function download(uid:string, workspace:Workspace, data:Data) {
   setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }
 
-type Props = { context?:KV; homeVisit:number; uid:string; workspace:Workspace; data:Data; act:Actions;
+type Props = { talk:()=>void; context?:KV; homeVisit:number; uid:string; workspace:Workspace; data:Data; act:Actions;
   log:(id:string,payload:Record<string,unknown>)=>Promise<unknown> };
 
-export function Agenda({context,homeVisit,uid,workspace,data,act,log}:Props) {
+export function Agenda({talk,context,homeVisit,uid,workspace,data,act,log}:Props) {
   const [now,setNow] = useState(Date.now);
   const today = localDay(0,new Date(now));
   const [picked,pick] = useState('');
@@ -128,6 +128,7 @@ export function Agenda({context,homeVisit,uid,workspace,data,act,log}:Props) {
         : <p>{habit?'One small win to try':'No focus task from this snapshot. Pick a priority below.'}</p>}
       {clash && <p>Plans overlap at {clock(Math.max(clash.a.start,clash.b.start,Date.parse(day)))}. Check both before committing.</p>}
       <div>
+        <button className="primary" onClick={talk}>Talk to Gai</button>
         {clash && <button onClick={()=>jump('schedule')}>Review overlap</button>}
         {focus && <button onClick={()=>jump('priorities')}>Review tasks</button>}
         {habit && <button onClick={()=>jump('routines')}>Check habit · {habit.title}</button>}
