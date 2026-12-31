@@ -14,7 +14,7 @@ export function reply(input: string, data: Data, workspace: string): Reply {
   const match = /^(?:please +)?(?:add|create) +(?:a +)?(task|goal)(?: *: *| +)(.+)$/i.exec(message);
   const title = match?.[2].trim();
   if (!match || !title || title.length > 160 || /[\x00-\x1f\u202a-\u202e\u2066-\u2069]/.test(title))
-    return { text: 'Try “summary”, “add task Buy milk” or “create goal Run 5 km”. Use one title up to 160 characters.' };
+    return { text: 'I couldn’t match that request. Open Plan to manage tasks or try “mark my tasks today as done”. For multiple ideas, use Brain dump.' };
   const task = match[1].toLowerCase() === 'task';
   return {
     text: task ? 'New task · No project or due date' : 'New goal · No target date',

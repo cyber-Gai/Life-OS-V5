@@ -24,10 +24,11 @@ def route(r):
     if u.netloc!='fixture.invalid':
         return r.abort()
     if u.path.endswith('/ensure_default_workspaces'):
-        return r.fulfill(json=[dict(id='one',owner_id='fixture',name='Personal'),dict(id='two',name='Other')])
+        return r.fulfill(json=[dict(id='one',owner_id='fixture',name='Professional'),dict(id='two',name='Other')])
     if r.request.method=='GET':
         return r.fulfill(json=data.get(u.path.split('/')[-1],[]) if 'eq.one' in u.query else [])
     writes.append(r.request.post_data_json)
+    if len(writes)>2 and writes[-1]['p_kind']=='create' and writes[-1]['p_entity']=='tasks': return r.fulfill(json=dict(status='applied',version=1))
     r.abort()
 
 with sync_playwright() as pw:
@@ -65,7 +66,29 @@ with sync_playwright() as pw:
     with page.expect_request('**/rpc/apply_mutation') as retry:
         page.evaluate("window.dispatchEvent(new Event('online'))")
     assert retry.value.post_data_json['p_op_id']==writes[0]['p_op_id']
-    page.get_by_label('Book a train').click()
+    page.set_viewport_size(dict(width=320,height=640))
+    page.get_by_role('navigation').get_by_role('button',name='Gai').click()
+    def ask(message):
+        page.get_by_label('Message Gai').fill(message)
+        page.get_by_role('button',name='Ask',exact=True).click()
+    page.get_by_label('Use AI once').check()
+    ask('Check all my tasks today as done')
+    review=page.locator('.finishTasks')
+    expect(review).to_contain_text('Professional')
+    expect(review).not_to_contain_text('Collect the map')
+    expect(review.locator('input:checked')).to_have_count(0)
+    expect(review.get_by_text('Confirm completion (0)')).to_be_disabled()
+    ask('Why?')
+    expect(page.get_by_role('status')).to_contain_text('selection and confirmation')
+    review.get_by_text('Cancel').click()
+    expect(review).to_have_count(0)
+    assert all(w['p_payload'].get('title')=='Pack water' for w in writes)
+    ask('Mark Book a train as done')
+    expect(review.locator('input')).to_have_count(1)
+    review.locator('input').check()
+    review.get_by_text('Confirm completion (1)').evaluate('(b)=>{b.click();b.click()}')
+    expect(page.get_by_role('status')).to_contain_text('Queued · Book a train')
+    page.get_by_role('navigation').get_by_role('button',name='Today').click()
     expect(page.get_by_label('Daily progress')).to_have_attribute('value','1')
     page.get_by_label('Morning walk').click()
     expect(page.get_by_label('Daily progress')).to_have_attribute('value','2')
@@ -81,6 +104,8 @@ with sync_playwright() as pw:
     expect(page.locator('.events')).to_contain_text('No events planned.')
     assert writes and all(w['p_workspace_id']=='one' for w in writes)
     assert writes[0]['p_payload']['due']=='2026-05-01'
+    updates=[w for w in writes if w['p_payload']=={'done':True} and w['p_entity']=='tasks']
+    assert len({w['p_op_id'] for w in updates})==1 and updates[0]['p_id']=='1'
     page.context.unroute_all(behavior='wait')
     browser.close()
     print('Today entry, local date, priorities, recurring events, offline changes and isolation passed')

@@ -1,3 +1,6 @@
+import {completion,matches,unchanged} from './lib/complete';
+import type {Task} from './lib/types';
+import {localDay} from './lib/planner';
 import { Owl } from './marks';
 import type { Preference } from './lib/planner';
 import './gai.css';
@@ -15,7 +18,8 @@ import { supabase } from './lib/supabase';
 const available = import.meta.env.VITE_GAI_ENABLED === 'true';
 type Turn = { question: string; answer: string };
 
-export function Gai({ initialDump, workspace, data, create, kv, children }: {
+export function Gai({ complete,openTasks,initialDump, workspace, data, create, kv, children }: {
+  complete?: (row:Task)=>Promise<void>; openTasks:()=>void;
   initialDump:boolean; children?:React.ReactNode;
   workspace: Workspace; data: Data; create: Actions['create']; kv: KV;
 }) {
@@ -39,6 +43,34 @@ export function Gai({ initialDump, workspace, data, create, kv, children }: {
 
   useEffect(() => () => active.current?.abort(), []);
 
+  const [review,show]=useState<{rows:Task[];day:string}>();
+  const [selected,pick]=useState<string[]>([]);
+  const intent=completion(input);
+  const [question,setQuestion]=useState("");
+  const why=!!question && /^(?:why[?!. ]*$|why (?:can|did|do|not)|how come\b|what do you mean|can you explain (?:that|why))/i.test(input.trim());
+  const localCommand=/^(summary|show my tasks|what(['’]s| is) open[?]?|(?:please +)?(?:add|create) +(?:a +)?(task|goal)\b.*)$/i.test(input.trim());
+  const paid=remote && !localCommand && !intent && !why && !review;
+  function dismiss(){
+    show(undefined);pick([]);setResponse({text:'Review canceled. Nothing queued.'});
+  }
+  async function finish(){
+    if(!review || !complete || confirming.current || !selected.length)return;
+    confirming.current=true;
+    setBusy(true);
+    const results:string[]=[];
+    try {
+      for(const row of review.rows.filter(t=>selected.includes(t.id))){
+        try {
+          if(localDay()!==review.day || !unchanged(row,data.tasks,workspace.id))throw Error();
+          await complete(row);
+          results.push('Queued · '+row.title);
+        }catch{results.push('Unconfirmed · '+row.title)}
+      }
+      setResponse({text:results.join('\n')+'\nCheck sync and Plan before retrying any changed or pending tasks.'});
+      show(undefined);pick([]);
+    }finally{confirming.current=false;setBusy(false)}
+  }
+
   async function ask() {
     if (!input.trim() || busy || pending || response?.draft) return;
     const controller = new AbortController();
@@ -49,7 +81,30 @@ export function Gai({ initialDump, workspace, data, create, kv, children }: {
     setPending(true);
     try {
       let result: Reply;
-      if (remote && available) {
+      if(why){
+        const reason=review ? 'I need your selection and confirmation before changing any task. The list uses the local snapshot for '+workspace.name+'.' :
+          !question ? 'What would you like me to explain?' :
+          completion(question) ? 'I only match open tasks in this workspace. Today uses Ghana time and excludes overdue tasks. Check Plan for other dates or duplicate titles.' :
+          'For “'+question+'”, my last reply was “'+(response?.text??'Preview closed.')+'”. Local commands use this workspace. Paid replies only receive your message and any note you select.';
+        result={text:reason};
+      }else if(review && /^cancel[.!]?$/i.test(input.trim())){
+        dismiss();result={text:'Review canceled. Nothing queued.'};
+      }else if(review && !intent){
+        result={text:'Confirm your selection or cancel the review before starting another request.'};
+      }else if(intent){
+        show(undefined);pick([]);
+        const day=localDay();
+        const rows=complete?matches(intent,data.tasks,workspace.id,day):[];
+        const scope=workspace.name+' · '+(intent.kind==='today'?'Due today':intent.kind==='overdue'?'Overdue':'Exact title')+' · '+day+' Ghana';
+        if(!complete)result={text:'I need a verified workspace you own. Reconnect or switch workspace.'};
+        else if(intent.kind==='clarify')result={text:'Which tasks? Try “Mark my tasks due today as done” or “Complete task Buy milk”.'};
+        else if(!rows.length)result={text:scope+'\nNo matching open tasks in this local snapshot. Check Plan or refresh after reconnecting.'};
+        else if(intent.kind==='title' && rows.length!==1)result={text:'More than one open task has that title. Choose the right one in Plan.'};
+        else {
+          show({rows,day});
+          result={text:scope+'\nSelect the tasks you finished. This local snapshot may be out of date.'};
+        }
+      }else if (paid && available) {
         const { data: answer, error } = await supabase.functions.invoke('gai', {
           body: { workspace: workspace.id, message: input, rid: crypto.randomUUID(), ...(sol?{sol:true}:{}), ...(memory ? {memory} : {}) },
           signal: controller.signal,
@@ -110,7 +165,6 @@ export function Gai({ initialDump, workspace, data, create, kv, children }: {
 
 
   const [dump,mode]=useState(initialDump);
-  const [question,setQuestion]=useState('');
   const [turns,setTurns]=useState<Turn[]>([]);
   const stream=useRef<HTMLDivElement>(null);
   const room=useRef<HTMLElement>(null);
@@ -136,7 +190,7 @@ export function Gai({ initialDump, workspace, data, create, kv, children }: {
   return <section ref={room} className="gai chatRoom">
     <header className="gaiIntro"><Owl/><h1>Gai</h1>
       <button aria-pressed={!dump} onClick={()=>mode(false)}>Ask Gai</button>
-      <button aria-pressed={dump} disabled={pending||busy||!!response?.draft} onClick={()=>{mode(true);setRemote(false);setSol(false);selectMemory(undefined)}}>Brain dump</button>
+      <button aria-pressed={dump} disabled={!!review||pending||busy||!!response?.draft} onClick={()=>{mode(true);setRemote(false);setSol(false);selectMemory(undefined)}}>Brain dump</button>
     </header>
     <div className="thread" hidden={!dump}>{children}</div>
     <div className="thread" aria-label="Conversation" role="region" tabIndex={0} hidden={dump} ref={stream}>
@@ -187,22 +241,31 @@ export function Gai({ initialDump, workspace, data, create, kv, children }: {
               </form>}{' '}
           <button disabled={busy} onClick={() => setResponse(undefined)}>Cancel</button>
         </>}
+        {!response.draft && !review && <button onClick={openTasks}>Open tasks</button>}
       </div>}
     </div>
-
+    {review && <fieldset disabled={busy} className="finishTasks">
+      <legend>{workspace.name} · Review completion · {review.day} Ghana</legend>
+      {review.rows.map(t=><label key={t.id}>
+        <input type="checkbox" checked={selected.includes(t.id)} onChange={e=>pick(e.target.checked?[...selected,t.id]:selected.filter(id=>id!==t.id))}/>
+        {t.title} · {t.due??'Undated'} · {t.priority} · #{t.id.slice(-6)}
+      </label>)}
+      <button className="primary" disabled={!selected.length || !complete} onClick={finish}>Confirm completion ({selected.length})</button>
+      <button onClick={dismiss}>Cancel</button>
+    </fieldset>}
     </div>
     <div hidden={dump} className="composer">
-      {remote && <small>Paid · $3 monthly cap · Sends your message{memory?' and selected note':''}</small>}
-    {available && <label><input type="checkbox" disabled={pending || busy || !!response?.draft}
-      checked={remote} onChange={e => { setSol(false); choose(undefined); selectMemory(undefined); setRemote(e.target.checked); }} /> Use AI once · paid</label>}
-    {available&&remote&&<p><label><input type="checkbox" disabled={pending} checked={sol} onChange={e=>setSol(e.target.checked)}/> Use GPT-6.2 Sol once instead of GPT-6 Luna</label></p>}
+      {paid && <small>Paid · $3 monthly cap · Sends only this message{memory?' and selected note':''}</small>}
+    {available && <label><input type="checkbox" disabled={localCommand || !!intent || why || !!review || pending || busy || !!response?.draft}
+      checked={paid} onChange={e => { setSol(false); choose(undefined); selectMemory(undefined); setRemote(e.target.checked); }} /> Use AI once · paid</label>}
+    {available&&paid&&<p><label><input type="checkbox" disabled={pending} checked={sol} onChange={e=>setSol(e.target.checked)}/> Use GPT-6.2 Sol once instead of GPT-6 Luna</label></p>}
     <form style={{ display: 'flex', gap: 8 }} onSubmit={event => {
       event.preventDefault();
       void ask();
     }}>
       <input ref={editor} aria-label="Message Gai" placeholder="Message Gai…" maxLength={200} disabled={pending || busy || !!response?.draft}
         style={{ flex: 1, minWidth: 0, padding: 10 }} value={input} onChange={e => setInput(e.target.value)} />
-      <button disabled={pending || busy || !input.trim() || !!response?.draft}>{remote ? 'Send to AI' : 'Ask'}</button>
+      <button disabled={pending || busy || !input.trim() || !!response?.draft}>{paid ? 'Send to AI' : 'Ask'}</button>
       {pending && <button type="button" onClick={() => {
         active.current?.abort();
         active.current = undefined;

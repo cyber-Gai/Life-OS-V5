@@ -1,3 +1,4 @@
+import { unchanged } from './lib/complete';
 import { Inbox } from './Inbox';
 import {blank,type Batch,type MoneyDraft} from './lib/inbox';
 import { Finance } from './Finance';
@@ -295,7 +296,12 @@ function Home({ session }: { session: Session }) {
           setBatches(all=>({...all,[ws]:{...all[ws],items:(all[ws]?.items??[]).filter(i=>i.id!==id)}}));
         }} />}
       {tab === 'mail' && workspace && <Mail key={ws} workspace={ws} />}
-      {tab === 'gai' && workspace && loaded===ws && <Gai initialDump={!!batch.items.length || !!batch.text} key={ws} workspace={workspace} data={data} kv={kv} create={act.create}>
+      {tab === 'gai' && workspace && loaded===ws && <Gai openTasks={()=>navigate('tasks')} complete={owned.some(w=>w.id===ws)?row=>exclusive(async()=>{
+        const [cache,queue]=await Promise.all([loadCache(kv,ws),outbox.list()]);
+        if(!current.current || wsRef.current!==ws || !unchanged(row,cache.tasks,ws) ||
+          queue.some(m=>m.workspaceId===ws && m.entity==='tasks' && m.entityId===row.id)) throw Error();
+        await act.update('tasks',row,{done:true});
+      }):undefined} initialDump={!!batch.items.length || !!batch.text} key={ws} workspace={workspace} data={data} kv={kv} create={act.create}>
         <Inbox {...{ws,owned,batch,change,data,kv,uid}} move={(next,id)=>{
           if(!owned.some(w=>w.id===next)||next===ws)return;
           const dest=batches[next]??blank;
