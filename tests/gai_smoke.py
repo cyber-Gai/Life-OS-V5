@@ -5,7 +5,8 @@ from playwright.sync_api import sync_playwright, expect
 
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=os.getenv('CHROMIUM'))
-    page = browser.new_page(service_workers='block', viewport={'width':375, 'height':812})
+    page = browser.new_page(timezone_id='America/Los_Angeles',service_workers='block', viewport={'width':375, 'height':812})
+    page.clock.set_fixed_time('2027-01-04T00:15:00Z')
     page.set_default_timeout(4000)
     writes = []
     prompts = []
@@ -35,15 +36,15 @@ with sync_playwright() as pw:
                 return route.fulfill(json=dict(url='https://accounts.google.com/o/oauth2/v2/auth?state=calendar',proof='calendar-proof'))
             if item['action'] == 'finish':
                 assert item['proof']=='calendar-proof'
-                return route.fulfill(json=dict(handle='calendar-only',until=page.evaluate('Date.now()+600000'),
-                    calendars=[dict(name='Fixture calendar',selection='choice')]))
+                return route.fulfill(json=dict(handle='calendar-only',until=page.evaluate('Date.now()+600000')))
             assert item['handle']=='calendar-only'
             if item['action'] == 'events':
-                assert item['selection']=='choice'
+                assert set(item)=={'action','workspace','handle','day'} and item['workspace']=='one' and item['day']==preview_day
                 return route.fulfill(json=dict(events=[
-                    dict(title='<img> Day off',start='2026-04-05',end='2026-04-06',allDay=True),
-                    dict(title='Ended yesterday',start='2026-04-04',end='2026-04-05',allDay=True),
-                    dict(title='Fixture meeting',start=item['start'],end=item['end'],allDay=False)]))
+                    dict(title='<img> Day off',start=preview_day,end='2027-01-05',allDay=True),
+                    dict(title='Ended yesterday',start='2020-04-04',end='2020-04-05',allDay=True),
+                    dict(title='Over midnight',start='2027-01-03T23:30:00Z',end='2027-01-04T00:30:00Z',allDay=False),
+                    dict(title='Fixture meeting',start=preview_day+'T08:00:00Z',end=preview_day+'T09:00:00Z',allDay=False)]))
             return route.fulfill(json={})
         if url.endswith('/functions/v1/mail'):
             item = route.request.post_data_json
@@ -80,7 +81,7 @@ with sync_playwright() as pw:
             prompts.append(route.request.post_data_json)
             return route.fulfill(json={'text':'FAKE PROVIDER', 'draft':{'entity':'tasks','title':'Draft only'}})
         if url.endswith('/rpc/ensure_default_workspaces'):
-            return route.fulfill(json=[dict(id='one', name='First', kind='personal'), dict(id='two', name='Second')])
+            return route.fulfill(json=[dict(id='one', name='First', kind='personal',owner_id='fixture'), dict(id='two', name='Second')])
         if route.request.method == 'GET':
             return route.fulfill(json=[])
         if url.endswith('/rpc/apply_mutation'):
@@ -106,7 +107,7 @@ with sync_playwright() as pw:
         if name in ('Gai','Tasks','Plan','Today','Agenda','Gmail'):
             page.get_by_role('navigation').get_by_role('button',name=name,exact=True).click()
         else:
-            page.get_by_text(name, exact=True).click()
+            page.get_by_role('button',name='Cancel',exact=True).click() if name=='Cancel' else page.get_by_text(name, exact=True).click()
     def ask(message):
         page.get_by_label('Message Gai').fill(message)
         click('Ask')
@@ -271,11 +272,20 @@ with sync_playwright() as pw:
         click('Gai')
         click('Google Calendar · Read only')
         click('Connect Calendar')
-        page.get_by_label('Owned calendar').select_option(label='Fixture calendar')
-        page.get_by_label('Calendar preview day').fill('2026-04-05')
+        expect(page.get_by_label('Owned calendar')).to_have_count(0)
+        preview_day=page.get_by_label('Calendar preview day').input_value()
+        assert preview_day=='2027-01-04'
+        expect(page.get_by_text('Primary calendar · Africa/Accra',exact=False)).to_be_visible()
+        for width in (320,390,1280,375):
+            page.set_viewport_size(dict(width=width,height=812))
+            assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
         assert calendar==['begin','finish']
-        click('Preview day')
+        click('Preview day · Ghana time')
         expect(page.get_by_text('<img> Day off')).to_be_visible()
+        expect(page.locator('p').filter(has_text='<img> Day off')).to_contain_text('All day')
+        expect(page.locator('p').filter(has_text='Fixture meeting')).to_contain_text('08:00')
+        expect(page.locator('p').filter(has_text='Over midnight')).to_contain_text('23:30')
+        expect(page.locator('p').filter(has_text='Over midnight')).to_contain_text('00:30')
         expect(page.get_by_text('Ended yesterday')).to_have_count(0)
         expect(page.get_by_text('Fixture meeting')).to_be_visible()
         click('Agenda')
@@ -283,6 +293,9 @@ with sync_playwright() as pw:
         click('Disconnect Calendar')
         expect(page.get_by_text('Calendar access revoked.')).to_be_visible()
         expect(page.get_by_text('Fixture meeting')).to_have_count(0)
+        page.get_by_label('Workspace',exact=True).select_option('two')
+        expect(page.get_by_text('Google Calendar · Read only')).to_have_count(0)
+        page.get_by_label('Workspace',exact=True).select_option('one')
         assert calendar==['begin','finish','events','disconnect'] and not mail
         assert count==(len(prompts),len(writes))
     if os.getenv('TEST_SEARCH'):
@@ -297,7 +310,7 @@ with sync_playwright() as pw:
         assert searches==['sample search']
         assert count==(len(prompts),len(mail),len(calendar))
         assert page.locator('article img').count()==0
-    else:
+    elif not os.getenv('TEST_CALENDAR'):
         click('Gai')
         expect(page.get_by_text('Web search',exact=True)).to_have_count(0)
         expect(page.get_by_text('Google Calendar · Read only')).to_have_count(0)

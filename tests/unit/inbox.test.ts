@@ -3,7 +3,7 @@ import { emptyData } from '../../src/lib/types';
 import { split, proposal, moneyDraft } from '../../src/lib/inbox';
 
 const data = emptyData();
-const now = new Date(2026, 11, 31, 23, 55);
+const now = new Date('2026-12-31T23:55:00Z');
 const parse = (s: string) => split(s, now)[0];
 it('requires review for ambiguous, unscheduled and unsupported items', () => {
   for (const i of split(
@@ -21,7 +21,7 @@ it('parses only explicit dated lines, never queues money and requires real dates
   });
   const event = parse('Event: team call tomorrow at 15:30');
   expect(proposal({ ...event, minutes: '30' }, data, 'own')?.payload.starts_at).toBe(
-    new Date(2027, 0, 1, 15, 30).toISOString(),
+    '2027-01-01T15:30:00.000Z',
   );
   expect(proposal({ ...event, minutes: '30', day: '2027-02-30' }, data, 'own')).toBeUndefined();
   expect(moneyDraft(parse('Income: 15.25 work today'))?.amount).toBe('15.25');

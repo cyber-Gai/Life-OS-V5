@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
-import { dayBounds, addDays } from './lib/dates';
+import { dayBounds, addDays, planningStart, planningZone, planningClock as clock } from './lib/dates';
 import { dailyPlan, localDay } from './lib/planner';
 import { currentStreak, doneDays, habitLogId, isDue, weekdaysLabel } from './lib/habits';
 import { buildExport, serializeExport, EXPORT_TABLES } from './lib/export';
@@ -12,12 +12,9 @@ import { Icon } from './marks';
 import { goalStats } from './lib/progress';
 import './today.css';
 
-const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
-const clock = (ms:number) => new Date(ms).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
-
 export function Commitments({data,workspace,day,empty,now}: {now?:number;empty?:string;data:Data;workspace:string;day:string}) {
   const events = data.events.filter(e => e.workspace_id === workspace);
-  const occurrences = expandAll(events,...dayBounds(day,zone()));
+  const occurrences = expandAll(events,...dayBounds(day,planningZone));
   const next = now && occurrences.find(o=>!o.allDay && o.end>now);
   const conflicts = new Set(findOverlaps(occurrences).flatMap(pair => [pair.a,pair.b]));
   return <div className="events">
@@ -157,7 +154,7 @@ export function Agenda({homeVisit,uid,workspace,data,act,log}:Props) {
     </form>
     </details></section></div>
     <div><section className="panel list">
-    <h3><Icon name="date"/>Calendar</h3><small>{zone()}</small>
+    <h3><Icon name="date"/>Calendar</h3><small>{planningZone} · GMT</small>
     <Commitments data={data} workspace={workspace.id} day={day} now={current?now:undefined} empty="No events planned." />
     <details key={day}><summary>New event</summary>
     <form style={row} onSubmit={e => {
@@ -166,14 +163,14 @@ export function Agenda({homeVisit,uid,workspace,data,act,log}:Props) {
       const fields = new FormData(form);
       const title = String(fields.get('title')).trim();
       const time = String(fields.get('time'));
-      const start = new Date(day + 'T' + time);
-      if (!title || !Number.isFinite(+start) || start.getHours() !== +time.slice(0,2)) {
-        setNotice('Check the title and local start time.'); return;
+      const start = planningStart(day,time);
+      if (!title || !start) {
+        setNotice('Check the title and Ghana start time.'); return;
       }
       const end = new Date(+start + Number(fields.get('minutes')) * 60000);
       void run(async () => {
         await act.create('events',{title,starts_at:start.toISOString(),ends_at:end.toISOString(),
-          timezone:zone(),recurrence:fields.get('repeat') || null});
+          timezone:planningZone,recurrence:fields.get('repeat') || null});
         form.reset();
       });
     }}>
@@ -187,7 +184,7 @@ export function Agenda({homeVisit,uid,workspace,data,act,log}:Props) {
     </details>
     <details><summary>Manage events</summary>
       {data.events.filter(e => e.workspace_id === workspace.id).map(e =>
-        <p key={e.id}>{e.title} · {new Date(e.starts_at).toLocaleString()} · {e.recurrence ?? 'Once'}{' '}
+        <p key={e.id}>{e.title} · {new Date(e.starts_at).toLocaleString('en-GB',{timeZone:planningZone})} · {e.recurrence ?? 'Once'}{' '}
           <button disabled={busy} onClick={() => {
             if (confirm('Remove this event and all its repeats?')) void run(() => act.remove('events',e));
           }}>Remove</button></p>)}

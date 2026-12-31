@@ -62,3 +62,17 @@ export function zonedToUtc(day: Day, hh: number, mm: number, tz: string): number
 }
 /** [start, end) of a calendar day in a timezone, as instants. */
 export const dayBounds = (day: Day, tz: string): [number, number] => [zonedToUtc(day, 0, 0, tz), zonedToUtc(addDays(day, 1), 0, 0, tz)];
+
+// Planning wall times use Ghana civil time independently of the browser or OS.
+// Recurring events continue to expand using each record's original timezone.
+export const planningZone = 'Africa/Accra';
+export const planningClock = (ms:number) => new Date(ms).toLocaleTimeString('en-GB',{
+  hour:'2-digit', minute:'2-digit', timeZone:planningZone,
+});
+export function planningStart(day:string,time:string) {
+  if(!isDay(day)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))return;
+  const [hh,mm]=time.split(':').map(Number);
+  const ms=zonedToUtc(day,hh,mm,planningZone);
+  const parts=localParts(ms,planningZone);
+  if(parts.day===day&&parts.hh===hh&&parts.mm===mm)return new Date(ms);
+}

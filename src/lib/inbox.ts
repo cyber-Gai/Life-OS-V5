@@ -1,5 +1,5 @@
 import { schedule } from './planner';
-import { isDay } from './dates';
+import { isDay, planningStart, planningZone } from './dates';
 import type { Data, Entity } from './types';
 import { pesewas } from './finance';
 
@@ -154,22 +154,15 @@ export function proposal(
         +i.minutes > 1440
       )
         return;
-      const start = new Date(i.day + 'T' + i.time);
-      if (
-        !Number.isFinite(+start) ||
-        start.getHours() !== +i.time.slice(0, 2) ||
-        start.getMinutes() !== +i.time.slice(3)
-      )
-        return;
-      const later = new Date(+start + 3600000);
-      if (later.getHours() === start.getHours() && later.getMinutes() === start.getMinutes()) return;
+      const start = planningStart(i.day,i.time);
+      if (!start) return;
       return {
         entity: 'events',
         payload: {
           title,
           starts_at: start.toISOString(),
           ends_at: new Date(+start + Number(i.minutes) * 60000).toISOString(),
-          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          timezone: planningZone,
         },
       };
     }

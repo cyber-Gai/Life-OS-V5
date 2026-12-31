@@ -1,7 +1,7 @@
 import type { Data, Priority } from './types';
 
 export function localDay(offset = 0, date = new Date()) {
-  return new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate() + offset)).toISOString().slice(0,10);
+  return addDays(dayInZone(date.getTime(),planningZone),offset);
 }
 
 const rank: Record<Priority, number> = {High:0, Medium:1, Low:2};
@@ -23,7 +23,7 @@ export function schedule(title: string, now = new Date()) {
   return {title:match[1].trim(),due};
 }
 
-import { dayBounds, dayInZone, zonedToUtc } from './dates';
+import { addDays, planningZone, dayBounds, dayInZone, zonedToUtc } from './dates';
 import { expandAll } from './recurrence';
 
 const windows = {
