@@ -13,6 +13,9 @@ data = {
     'events':[dict(base,id='e',title='Meet the group',starts_at='2026-04-30T17:00:00Z',
                    ends_at='2026-04-30T18:00:00Z',timezone='America/Los_Angeles',recurrence='daily',all_day=False)]
 }
+data['events'].append(dict(data['events'][0],id='f',title='Other meeting'))
+data['projects']=[dict(base,id='p',title='Route',goal_id='g',status='active')]
+data['tasks'][2]['project_id']='p'
 writes=[]
 def route(r):
     u=urlparse(r.request.url)
@@ -21,7 +24,7 @@ def route(r):
     if u.netloc!='fixture.invalid':
         return r.abort()
     if u.path.endswith('/ensure_default_workspaces'):
-        return r.fulfill(json=[dict(id='one',name='Personal'),dict(id='two',name='Other')])
+        return r.fulfill(json=[dict(id='one',owner_id='fixture',name='Personal'),dict(id='two',name='Other')])
     if r.request.method=='GET':
         return r.fulfill(json=data.get(u.path.split('/')[-1],[]) if 'eq.one' in u.query else [])
     writes.append(r.request.post_data_json)
@@ -32,7 +35,7 @@ with sync_playwright() as pw:
     page=browser.new_page(service_workers='block',timezone_id='America/Los_Angeles')
     page.set_default_timeout(5000)
     page.context.route('**/*',route)
-    page.clock.set_fixed_time('2026-05-02T01:30:00Z')
+    page.clock.set_fixed_time('2026-05-01T01:30:00Z')
     page.add_init_script("""localStorage.setItem('sb-fixture-auth-token',JSON.stringify({
         access_token:'fixture',refresh_token:'fixture',expires_at:Math.floor(Date.now()/1000)+3600,
         user:{id:'fixture',email:'test@example.invalid'}}))""")
@@ -47,6 +50,10 @@ with sync_playwright() as pw:
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
         if os.getenv('PREVIEW_DIR'):
             page.screenshot(path=os.path.join(os.environ['PREVIEW_DIR'],f'today-{w}.png'))
+    expect(page.locator('.brief')).to_contain_text('Explore the coast › Route')
+    page.get_by_text('Review overlap').click()
+    expect(page.locator('#schedule')).to_be_focused()
+    assert not writes
     page.get_by_role('button',name='Next day').click()
     expect(page.get_by_label('Agenda day')).to_have_value('2026-05-02')
     expect(page.get_by_label('Morning walk')).to_be_disabled()
@@ -69,6 +76,7 @@ with sync_playwright() as pw:
     expect(page.get_by_label('Morning walk')).to_be_checked()
     page.get_by_label('Workspace',exact=True).select_option('two')
     expect(page.get_by_text('No habits scheduled for this day.')).to_be_visible()
+    expect(page.locator('.brief')).to_have_count(0)
     expect(page.get_by_text('Pack water')).to_have_count(0)
     expect(page.locator('.events')).to_contain_text('No events planned.')
     assert writes and all(w['p_workspace_id']=='one' for w in writes)

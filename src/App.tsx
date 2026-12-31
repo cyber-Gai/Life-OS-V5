@@ -310,7 +310,7 @@ function Home({ session }: { session: Session }) {
         }} handoff={draft=>{passDraft(draft);navigate('finance')}}/>
       </Gai>}
       {tab === 'agenda' && agendaEnabled && workspace && loaded === ws &&
-        <Agenda key={ws} homeVisit={homeVisit} uid={uid} workspace={workspace} data={data} act={act}
+        <Agenda context={owned.some(w=>w.id===ws)?kv:undefined} key={ws} homeVisit={homeVisit} uid={uid} workspace={workspace} data={data} act={act}
           log={(id, payload) => {
             if (wsRef.current !== ws) throw Error('Changed workspace');
             return engine.submit({entity:'habit_logs', kind:'create', entityId:id, workspaceId:ws, baseVersion:null, payload});

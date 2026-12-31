@@ -13,7 +13,7 @@ import {
 import type { Data, Workspace, Entity } from './lib/types';
 import type { KV } from './lib/kv';
 import { localDay } from './lib/planner';
-import { dayInZone } from './lib/dates';
+import { dayInZone, planningZone } from './lib/dates';
 
 type Props = {
   uid:string;
@@ -305,7 +305,7 @@ export function Inbox({ uid,ws, owned, batch, change, move, data, submit, handof
                               onChange={(e) => patch({ minutes: e.target.value })}
                             />
                           </label>
-                          <small>{Intl.DateTimeFormat().resolvedOptions().timeZone} · Once</small>
+                          <small>{planningZone} · Once</small>
                         </>
                       )}
                       {i.kind === 'Habit' && (

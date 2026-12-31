@@ -35,7 +35,8 @@ def handle(r):
 
 with sync_playwright() as pw:
     b=pw.chromium.launch(executable_path=os.getenv('CHROMIUM'))
-    p=b.new_page(service_workers='block',viewport=dict(width=390,height=862))
+    p=b.new_page(timezone_id='America/Los_Angeles',service_workers='block',viewport=dict(width=390,height=862))
+    p.clock.set_fixed_time('2027-01-04T00:15:00Z')
     p.context.route('**/*',handle)
     p.set_default_timeout(5000)
     p.add_init_script("""localStorage.setItem('sb-fixture-auth-token',JSON.stringify({
@@ -86,7 +87,7 @@ with sync_playwright() as pw:
         click('Discard all')
     else:
         expect(p.get_by_role('button',name='Organize with AI')).to_have_count(0)
-    text.fill('Task: Pack the trail map tomorrow\nEvent: Meet the group tomorrow 08:00\nIdea: Start a walking club')
+    text.fill('Task: Pack the trail map tomorrow\nEvent: Meet the group today 08:00\nIdea: Start a walking club')
     text.blur()
     p.evaluate('document.fonts.ready')
     for w in (320,390,1360):
@@ -114,6 +115,9 @@ with sync_playwright() as pw:
     route.select_option('two')
     expect(items.first.get_by_label('Item workspace')).to_have_value('one')
     items.nth(1).locator('summary').click()
+    expect(items.nth(1).get_by_label('Date')).to_have_value('2027-01-04')
+    expect(items.nth(1).get_by_label('Start')).to_have_value('08:00')
+    expect(items.nth(1)).to_contain_text('Africa/Accra')
     items.nth(1).get_by_label('Minutes').fill('30')
     items.nth(1).locator('summary').click()
     items.nth(1).get_by_role('checkbox').check()
@@ -161,6 +165,8 @@ with sync_playwright() as pw:
     click('Gai')
     expect(text).to_be_visible()
     expect(items).to_have_count(0)
+    event=next(w['p_payload'] for w in writes if w['p_entity']=='events')
+    assert event['timezone']=='Africa/Accra' and event['starts_at']=='2027-01-04T08:00:00.000Z' and event['ends_at']=='2027-01-04T08:30:00.000Z'
     assert len(writes)==2 and {w['p_entity'] for w in writes}=={'tasks','events'}
     assert {w['p_entity']:w['p_workspace_id'] for w in writes}=={'tasks':'one','events':'two'} and not unexpected
     p.evaluate("""() => {

@@ -1,3 +1,4 @@
+import { planningZone, planningClock as time } from './lib/dates';
 import { Commitments } from './Agenda';
 import { agendaEnabled } from './lib/types';
 import { useEffect, useState } from 'react';
@@ -17,9 +18,8 @@ export function Planner({data,workspace,local}: Scope & {local?:Preference}) {
   const tasks = dailyPlan(data,workspace,today);
   const urgent = tasks.filter(t => t.due && t.due <= today).length;
   const first = tasks.find(t=>!t.due || t.due<=today);
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const zone = planningZone;
   const slot = agendaEnabled && first && focusSlot(data,workspace,now,zone,local);
-  const time = (ms:number)=>new Date(ms).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
   return <section className="panel planner" id="daily-plan">
     <h3>Daily plan · {today}</h3>
     <p>{urgent} due or overdue · {tasks.length} open</p>

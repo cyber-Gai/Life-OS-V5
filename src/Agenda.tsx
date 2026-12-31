@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
-import { dayBounds, addDays } from './lib/dates';
+import { dayBounds, addDays, planningStart, planningZone, planningClock as clock } from './lib/dates';
 import { dailyPlan, localDay } from './lib/planner';
 import { currentStreak, doneDays, habitLogId, isDue, weekdaysLabel } from './lib/habits';
 import { buildExport, serializeExport, EXPORT_TABLES } from './lib/export';
@@ -8,16 +8,14 @@ import { findOverlaps } from './lib/overlap';
 import type { Data, Workspace } from './lib/types';
 import { Check, type Actions } from './views';
 
-import { Icon } from './marks';
+import type { KV } from './lib/kv';
+import { Owl, Icon } from './marks';
 import { goalStats } from './lib/progress';
 import './today.css';
 
-const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
-const clock = (ms:number) => new Date(ms).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
-
 export function Commitments({data,workspace,day,empty,now}: {now?:number;empty?:string;data:Data;workspace:string;day:string}) {
   const events = data.events.filter(e => e.workspace_id === workspace);
-  const occurrences = expandAll(events,...dayBounds(day,zone()));
+  const occurrences = expandAll(events,...dayBounds(day,planningZone));
   const next = now && occurrences.find(o=>!o.allDay && o.end>now);
   const conflicts = new Set(findOverlaps(occurrences).flatMap(pair => [pair.a,pair.b]));
   return <div className="events">
@@ -41,10 +39,10 @@ function download(uid:string, workspace:Workspace, data:Data) {
   setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }
 
-type Props = { homeVisit:number; uid:string; workspace:Workspace; data:Data; act:Actions;
+type Props = { context?:KV; homeVisit:number; uid:string; workspace:Workspace; data:Data; act:Actions;
   log:(id:string,payload:Record<string,unknown>)=>Promise<unknown> };
 
-export function Agenda({homeVisit,uid,workspace,data,act,log}:Props) {
+export function Agenda({context,homeVisit,uid,workspace,data,act,log}:Props) {
   const [now,setNow] = useState(Date.now);
   const today = localDay(0,new Date(now));
   const [picked,pick] = useState('');
@@ -73,6 +71,32 @@ export function Agenda({homeVisit,uid,workspace,data,act,log}:Props) {
   const total = scheduled.length + finished.length + due.length;
   const count = ticks + finished.length;
   const goals = data.goals.filter(g=>g.workspace_id===workspace.id && g.status==='active');
+  const [allowed,allow] = useState(false);
+  useEffect(()=>{
+    let seq=0;
+    const check=()=> {
+      const ticket=++seq;
+      allow(false);
+      if(context && !document.hidden) void context.get<string[]>('gai:context:excluded')
+        .then(ids=>{if(ticket===seq) allow(!ids || (Array.isArray(ids) && !ids.includes(workspace.id)))})
+        .catch(()=>{});
+    };
+    check();
+    document.addEventListener('visibilitychange',check);
+    return ()=>{seq++;document.removeEventListener('visibilitychange',check)};
+  },[context,workspace.id,homeVisit]);
+  const focus=scheduled[0]??suggestions[0];
+  const project=data.projects.find(p=>p.workspace_id===workspace.id && p.id===focus?.project_id && p.status==='active');
+  const goal=goals.find(g=>g.id===project?.goal_id);
+  const habit=due.find(h=>!logs.some(l=>l.habit_id===h.id && l.day===day && l.done));
+  const brief=current && context && allowed;
+  const clash=brief && findOverlaps(expandAll(data.events.filter(e=>e.workspace_id===workspace.id),
+    ...dayBounds(day,planningZone))).find(({a,b})=>Math.min(a.end,b.end)>now);
+  const jump=(id:string)=> {
+    const panel=document.getElementById(id);
+    panel?.focus({preventScroll:true});
+    panel?.scrollIntoView({block:'start'});
+  };
   const row = {display:'flex',flexWrap:'wrap' as const,gap:8,alignItems:'center',margin:'12px 0'};
   async function run(fn:()=>Promise<unknown>) {
     if (busy) return;
@@ -96,6 +120,19 @@ export function Agenda({homeVisit,uid,workspace,data,act,log}:Props) {
       <div className="meta">{scheduled.length} open {scheduled.length===1?"task":"tasks"} · Habits {ticks}/{due.length}</div>
       {total>0 ? <div className="meter"><progress aria-label="Daily progress" value={count} max={total}/>{count} of {total} done</div> : <small>No tasks or habits scheduled.</small>}
     </div>
+    {brief && <aside className="brief" aria-label="Gai daily brief">
+      <strong><Owl/> Gai · {workspace.name}</strong>
+      <small>Ghana time · Local view may be out of date</small>
+      {focus ? <p>My pick: <b>{focus.title}</b> · {focus.due ? focus.due<day?'overdue':'due today':'undated'} · {focus.priority} priority
+        {project && <small>{goal && goal.title+' › '}{project.title}</small>}</p>
+        : <p>{habit?'One small win to try':'No focus task from this snapshot. Pick a priority below.'}</p>}
+      {clash && <p>Plans overlap at {clock(Math.max(clash.a.start,clash.b.start,Date.parse(day)))}. Check both before committing.</p>}
+      <div>
+        {clash && <button onClick={()=>jump('schedule')}>Review overlap</button>}
+        {focus && <button onClick={()=>jump('priorities')}>Review tasks</button>}
+        {habit && <button onClick={()=>jump('routines')}>Check habit · {habit.title}</button>}
+      </div>
+    </aside>}
     <form key={day} className="add capture" onSubmit={e=>{
       e.preventDefault();
       const form=e.currentTarget;
@@ -109,7 +146,7 @@ export function Agenda({homeVisit,uid,workspace,data,act,log}:Props) {
     <div className="daygrid">
     <div>
     <section className="panel list">
-      <h3><Icon name="tasks"/>Tasks</h3>
+      <h3 tabIndex={-1} id="priorities"><Icon name="tasks"/>Tasks</h3>
       {!scheduled.length && <p>No open tasks {current?'due today':'for this date'}.</p>}
       {scheduled.map(t=><div className="line" key={t.id}>
         <Check row={t} entity="tasks" act={act}/>
@@ -122,7 +159,7 @@ export function Agenda({homeVisit,uid,workspace,data,act,log}:Props) {
         {finished.map(t=><Check key={t.id} row={t} entity="tasks" act={act}/>)}</details>}
     </section>
     <section className="panel list">
-    <h3><Icon name="flag"/>Habits <small>{ticks} / {due.length}</small></h3>
+    <h3 tabIndex={-1} id="routines"><Icon name="flag"/>Habits <small>{ticks} / {due.length}</small></h3>
     {!due.length && <p>No habits scheduled for this day.</p>}
     {due.map(h => {
       const entry = logs.find(l => l.habit_id === h.id && l.day === day);
@@ -157,7 +194,7 @@ export function Agenda({homeVisit,uid,workspace,data,act,log}:Props) {
     </form>
     </details></section></div>
     <div><section className="panel list">
-    <h3><Icon name="date"/>Calendar</h3><small>{zone()}</small>
+    <h3 tabIndex={-1} id="schedule"><Icon name="date"/>Calendar</h3><small>{planningZone} · GMT</small>
     <Commitments data={data} workspace={workspace.id} day={day} now={current?now:undefined} empty="No events planned." />
     <details key={day}><summary>New event</summary>
     <form style={row} onSubmit={e => {
@@ -166,14 +203,14 @@ export function Agenda({homeVisit,uid,workspace,data,act,log}:Props) {
       const fields = new FormData(form);
       const title = String(fields.get('title')).trim();
       const time = String(fields.get('time'));
-      const start = new Date(day + 'T' + time);
-      if (!title || !Number.isFinite(+start) || start.getHours() !== +time.slice(0,2)) {
-        setNotice('Check the title and local start time.'); return;
+      const start = planningStart(day,time);
+      if (!title || !start) {
+        setNotice('Check the title and Ghana start time.'); return;
       }
       const end = new Date(+start + Number(fields.get('minutes')) * 60000);
       void run(async () => {
         await act.create('events',{title,starts_at:start.toISOString(),ends_at:end.toISOString(),
-          timezone:zone(),recurrence:fields.get('repeat') || null});
+          timezone:planningZone,recurrence:fields.get('repeat') || null});
         form.reset();
       });
     }}>
@@ -187,7 +224,7 @@ export function Agenda({homeVisit,uid,workspace,data,act,log}:Props) {
     </details>
     <details><summary>Manage events</summary>
       {data.events.filter(e => e.workspace_id === workspace.id).map(e =>
-        <p key={e.id}>{e.title} · {new Date(e.starts_at).toLocaleString()} · {e.recurrence ?? 'Once'}{' '}
+        <p key={e.id}>{e.title} · {new Date(e.starts_at).toLocaleString('en-GB',{timeZone:planningZone})} · {e.recurrence ?? 'Once'}{' '}
           <button disabled={busy} onClick={() => {
             if (confirm('Remove this event and all its repeats?')) void run(() => act.remove('events',e));
           }}>Remove</button></p>)}

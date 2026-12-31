@@ -42,3 +42,10 @@
   .dates{width:100%;justify-content:space-between}
   .capture svg{display:none}
 }
+.brief{margin-top:14px;padding:16px;background:#e7f3ea;color:#173f36;border-radius:16px;overflow-wrap:anywhere}
+.brief strong,.brief div{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.brief strong svg{width:30px;height:30px}
+.brief small{display:block;margin-top:4px;color:#406157}
+.brief p{margin:10px 0;line-height:1.45}
+.brief button{max-width:100%;white-space:normal;min-height:44px}
+.today h3[tabindex]{scroll-margin-top:100px}
