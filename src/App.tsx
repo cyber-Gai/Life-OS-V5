@@ -1,3 +1,4 @@
+import { Finance } from './Finance';
 import { Icon, Owl } from './marks';
 import './workspace.css';
 import { GoogleCalendar } from './GoogleCalendar';
@@ -66,7 +67,7 @@ function Home({ session }: { session: Session }) {
 
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [ws, setWs] = useState('');
-  const [tab, setTab] = useState<'goals' | 'tasks' | 'agenda' | 'mail' | 'gai'>(agendaEnabled ? 'agenda' : 'goals');
+  const [tab, setTab] = useState<'goals' | 'tasks' | 'agenda' | 'finance' | 'mail' | 'gai'>(agendaEnabled ? 'agenda' : 'goals');
   const [homeVisit,setHomeVisit] = useState(0);
   const [mobile,setMobile] = useState(() => matchMedia('(max-width: 920px)').matches);
   useEffect(() => {
@@ -204,10 +205,12 @@ function Home({ session }: { session: Session }) {
           <Owl/><span>Life OS</span>Today
         </button> : <div className="brand"><Owl/>Life OS</div>}
         <label className="switch"><Icon name="layers"/>
-          <select aria-label="Workspace" value={ws} onChange={e => setWs(e.target.value)}>
+          <select aria-label="Workspace" value={ws} onChange={e => {if(tab==='finance') navigate(agendaEnabled?'agenda':'goals'); setWs(e.target.value)}}>
             {workspaces.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
           </select><Icon name="down"/>
         </label>
+        {import.meta.env.VITE_FINANCE==='true' && workspace?.kind==='personal' &&
+          <button className="financeTab" aria-pressed={tab==='finance'} onClick={()=>navigate('finance')}>Money</button>}
         <span className={'sync'+(online?'':' offline')} title={online?'Online':'Offline'}>
           <Icon name="cloud"/><span>{online?'Online':'Offline'}</span>{pending>0 && <b>{pending} pending</b>}
         </span>
@@ -252,6 +255,8 @@ function Home({ session }: { session: Session }) {
 
       {import.meta.env.VITE_CALENDAR_ENABLED === 'true' && workspace && (tab === 'agenda' || tab === 'gai') &&
         <GoogleCalendar key={'calendar-'+ws} workspace={ws} />}
+      {tab==='finance' && import.meta.env.VITE_FINANCE==='true' && workspace?.kind==='personal' &&
+        <Finance key={ws} ws={ws} uid={uid} />}
       {tab === 'mail' && workspace && <Mail key={ws} workspace={ws} />}
       {tab === 'gai' && workspace && <Gai key={ws} workspace={workspace} data={data} kv={kv} create={act.create} />}
       {tab === 'agenda' && agendaEnabled && workspace && loaded === ws &&
@@ -260,7 +265,7 @@ function Home({ session }: { session: Session }) {
             if (wsRef.current !== ws) throw Error('Changed workspace');
             return engine.submit({entity:'habit_logs', kind:'create', entityId:id, workspaceId:ws, baseVersion:null, payload});
           }} />}
-      {ws && loaded === ws && tab !== 'mail' && tab !== 'agenda' && tab !== 'gai' && (tab === 'goals' ? <GoalsView key={ws} data={data} act={act} /> : <TasksView key={ws} data={data} act={act} />)}
+      {ws && loaded === ws && tab !== 'finance' && tab !== 'mail' && tab !== 'agenda' && tab !== 'gai' && (tab === 'goals' ? <GoalsView key={ws} data={data} act={act} /> : <TasksView key={ws} data={data} act={act} />)}
       </div>
       <footer>Life OS · build {__BUILD_ID__}</footer>
     </main>

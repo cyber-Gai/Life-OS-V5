@@ -512,3 +512,50 @@ describe('habits, check-offs and events', () => {
   });
   function base3() { return { title: 'x', starts_at: '2026-11-06T09:00:00Z', ends_at: '2026-11-06T10:00:00Z' }; }
 });
+
+it('personal finance: privileges, scoped links, exact transfers, replay, corrections and pause', async()=>{
+  const file=(name:string)=>readFileSync('release/finance/'+name+'.sql','utf8');
+  const check=async()=> (await db.query<{baseline:string}>(file('preflight'))).rows[0].baseline;
+  expect(await check()).toBe('READY');
+  await db.exec(file('0008_personal_finance'));
+  expect(await check()).toBe('STOP');
+  const post=(n:number,kind:string,minor:string,src?:number,dest?:number,category?:number,target?:number,
+              actor=A,ws=wsA,title=kind+n)=>as(actor,()=>db.query(
+    'select public.finance_post($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
+    [ws,op(n),kind,title,minor,'2025-01-01',...[src,dest,category,target].map(x=>x?op(x):null)]));
+  const snap=async(uid:string|null=A,ws=wsA)=> (await rows(uid,`select public.finance_snapshot('${ws}') as j`))[0].j;
+  const balances=async()=> (await snap()).filter((r:any)=>r.kind==='account').map((r:any)=>r.balance).sort();
+  await expect(snap(null)).rejects.toThrow();
+  await expect(snap(B)).rejects.toThrow('access denied');
+  await expect(snap(A,(await rows(A,"select id from workspaces where kind='academic'"))[0].id)).rejects.toThrow();
+  await expect(rows(A,'select * from public.finance_journal')).rejects.toThrow();
+  await expect(rows(A,'delete from public.finance_journal')).rejects.toThrow();
+  await expect(post(1,'account','0',0,0,0,0,B)).rejects.toThrow('access denied');
+  await post(1,'account','10000');
+  await post(2,'account','-100');
+  await post(3,'category','0');
+  await post(4,'income','500',1);
+  await post(5,'expense','199',1,0,3);
+  await post(6,'transfer','1234',1,2);
+  await post(6,'transfer','1234',1,2);
+  expect(await balances()).toEqual(['1134','9067']);
+  expect(await snap(B,wsB)).toEqual([]);
+  await expect(post(6,'transfer','1235',1,2)).rejects.toThrow('operation mismatch');
+  await expect(post(7,'transfer','10',1,1)).rejects.toThrow();
+  await expect(post(7,'transfer','10',1,3)).rejects.toThrow();
+  await expect(post(7,'income','-10',1)).rejects.toThrow();
+  await expect(post(7,'income','1.1',1)).rejects.toThrow();
+  await expect(post(7,'income','1',1,0,2)).rejects.toThrow();
+  await expect(post(7,'expense','1',1,0,0,0,B,wsB)).rejects.toThrow();
+  await post(7,'void','0',0,0,0,6);
+  await post(7,'void','0',0,0,0,6);
+  await expect(post(8,'void','0',0,0,0,6)).rejects.toThrow();
+  await expect(post(8,'void','0',0,0,0,7)).rejects.toThrow();
+  await post(8,'adjust','-1',1);
+  expect(await balances()).toEqual(['-100','10300']);
+  expect(await snap()).toHaveLength(8);
+  await db.exec(file('pause'));
+  await expect(snap()).rejects.toThrow();
+  await expect(post(9,'income','2',1)).rejects.toThrow();
+  expect((await db.query('select * from public.finance_journal')).rows).toHaveLength(8);
+});
