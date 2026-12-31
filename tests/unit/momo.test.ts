@@ -56,3 +56,60 @@ it.each([
 ])('rejects unsupported evidence %#', async (s) => {
   await expect(parseReceipt(s)).rejects.toThrow();
 });
+
+const credit =
+  'Payment received for GHS 80.00 from SAMPLE PERSON Current Balance: GHS 190.00 . Available Balance: GHS 190.00. Reference: SAMPLE GIFT. Transaction ID: 10000000001. TRANSACTION FEE: 0.00';
+const ad =
+  'Download the MoMo App for a Faster & Easier Experience. Click here: https://example.invalid/sample';
+const debit =
+  'Payment made for GHS 42.50 to SAMPLE CONTACT Current Balance: GHS 146.75 . Available Balance: GHS 146.75. Reference: A. Transaction ID: 10000000002. Fee charged: GHS0.75 Tax charged: 0. ' +
+  ad;
+const bundle =
+  'Payment for GHS3.00 to MTN BUNDLE .Current Balance: GHS 143.75. Transaction Id: 10000000003. Fee charged: GHS0.00,Tax Charged 0.' +
+  ad;
+const variant =
+  'Payment made for GHS 8.00 to SAMPLE CONTACT Current Balance: GHS 133.75 . Reference: SAMPLE. Transaction ID: 10000000004. Fee charged: GHS 2.00 TAX charged: GHS 0.00.';
+it.each([
+  [credit, true, 8000n, 0n],
+  [debit, false, 4250n, 75n],
+  [bundle, false, 300n, 0n],
+  [variant, false, 800n, 200n],
+] as const)('extracts only evidence from MobileMoney template %#', async (s, incoming, amount, fee) => {
+  const r = await parseReceipt(s);
+  expect(r).toMatchObject({ incoming, amount, fee, debit: amount + fee, day: '', time: '' });
+  const kind = incoming ? 'income' : 'expense';
+  for (const day of ['', '2025-02-29', '2099-01-01'])
+    expect(() => receiptEntry({ ...r, day }, 'wallet', '', kind)).toThrow();
+  const post = receiptEntry({ ...r, day: '2025-02-01' }, 'wallet', '', kind);
+  expect(post.booked).toBe('2025-02-01');
+  expect(post.minor).toBe(String(amount + fee));
+  expect(JSON.stringify([r, post], (_, v) => (typeof v === 'bigint' ? String(v) : v))).not.toMatch(
+    /SAMPLE|CONTACT|BUNDLE|https|1000000000|146\.75|190\.00|133\.75|143\.75|GMT/,
+  );
+});
+it.each([
+  credit.replace('from', 'to'),
+  credit.replace('SAMPLE PERSON', 'OTP'),
+  credit.replace('SAMPLE GIFT', 'FAILED'),
+  debit.replace('A. Transaction', 'pending. Transaction'),
+  variant.replace('0.00.', '1.00.'),
+  bundle.replace('MTN BUNDLE', 'PIN'),
+  credit + credit,
+  credit.replace('TRANSACTION FEE', 'Unknown'),
+  debit.replace('made', 'reversed'),
+  bundle.replace('Payment', 'Cancelled payment'),
+  debit.replace('Fee charged: GHS0.75', ''),
+  ad,
+])('rejects ambiguous or unsafe payment %#', async (s) => {
+  await expect(parseReceipt(s)).rejects.toThrow();
+});
+it('ignores free text and promotions for duplicate checks', async () => {
+  const a = await parseReceipt(debit);
+  const b = await parseReceipt(
+    debit
+      .replace('SAMPLE CONTACT', 'EXAMPLE')
+      .replace(ad, '')
+      .replace(/146.75/g, '42.00'),
+  );
+  expect(a).toEqual(b);
+});

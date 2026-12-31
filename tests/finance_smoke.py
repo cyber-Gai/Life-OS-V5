@@ -195,6 +195,30 @@ with sync_playwright() as pw:
     expect(page.locator('.receipts')).to_contain_text('Already recorded')
     expect(page.locator('.finance .hero')).to_contain_text('1,224.50')
     assert posts[-1]['action']=='transfer'
+    click('Remove draft')
+    before=len(posts)
+    paste('Payment made for GHS 42.50 to SAMPLE CONTACT Current Balance: GHS 146.75 . Available Balance: GHS 146.75. Reference: A. Transaction ID: 10000000002. Fee charged: GHS0.75 Tax charged: 0. Download the MoMo App for a Faster & Easier Experience. Click here: https://example.invalid/sample')
+    day=field('Booking date from Messages')
+    expect(day).to_have_value('')
+    page.get_by_role('combobox',name='MoMo account').select_option(label='Wallet')
+    page.get_by_role('combobox',name='Record as').select_option('expense')
+    expect(page.get_by_role('button',name='Review receipt')).to_be_disabled()
+    expect(page.locator('.receipts')).to_contain_text('Calculated debit 43.25')
+    day.fill('2025-03-14')
+    day.blur()
+    assert 'SAMPLE CONTACT' not in page.locator('.receipts').inner_text()
+    for w in [320,390]:
+        page.set_viewport_size(dict(width=w,height=1000))
+        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    page.locator('.receipts').evaluate("el=>el.scrollIntoView({block:'start'})")
+    if os.getenv('PREVIEW_DIR'):
+        page.screenshot(path=os.path.join(os.environ['PREVIEW_DIR'],'mobilemoney.png'))
+    click('Review receipt')
+    assert len(posts)==before
+    click('Confirm entry')
+    expect(page.locator('.receipts')).to_contain_text('Already recorded')
+    assert posts[-1]['minor']=='4325' and posts[-1]['booked']=='2025-03-14'
+    assert all(x not in str(posts[-1]) for x in ['10000000002','146.75','CONTACT','https','GMT'])
     field('Workspace').select_option(workspaces[1]['id'])
     expect(page.locator('.receipts')).to_have_count(0)
     expect(page.locator('.financeTab')).to_have_count(0)

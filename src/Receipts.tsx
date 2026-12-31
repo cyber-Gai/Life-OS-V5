@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { money, type Entry } from './lib/finance';
-import { parseReceipt, receiptEntry, type Receipt } from './lib/momo';
+import { dayInZone } from './lib/dates';
+import { validBooking, parseReceipt, receiptEntry, type Receipt } from './lib/momo';
 type Draft = Receipt & { conflict?: boolean };
 export function Receipts({
   rows,
@@ -44,7 +45,7 @@ export function Receipts({
     <details className="receipts">
       <summary>Receipts · MTN MoMo {queue.length ? '(' + queue.length + ')' : ''}</summary>
       <p>
-        Local pilot · Unverified format. Copy one success notice and paste below. Never include a PIN or
+        Paste one completed payment from MobileMoney. Check the sender in Messages. Never paste a PIN or
         verification code.
       </p>
       <textarea
@@ -75,10 +76,10 @@ export function Receipts({
               {r.incoming ? 'Received' : 'Sent'} · GHS {money(r.amount)}
             </strong>
             <p>
-              ••{r.suffix} · {r.day} · {r.time} GMT
+              ••{r.suffix} · {r.time ? r.day + ' · ' + r.time + ' GMT' : 'Date needed from Messages'}
               <br />
               Fee {money(r.fee)}
-              {!r.incoming ? ' · Total debit ' + money(r.debit) : ''}
+              {!r.incoming ? (r.time ? ' · Total debit ' : ' · Calculated debit ') + money(r.debit) : ''}
             </p>
             {r.conflict ? (
               <p role="alert">Conflicting details for this reference. Reconcile before reimporting.</p>
@@ -87,7 +88,9 @@ export function Receipts({
                 {voided
                   ? 'Voided. Check correction history.'
                   : 'Already recorded. Check the journal before correcting.'}{' '}
-                {saved.day !== r.day || saved.minor !== String(r.debit) ? 'Date or amount differs.' : ''}
+                {(r.day && saved.day !== r.day) || saved.minor !== String(r.debit)
+                  ? 'Date or amount differs.'
+                  : ''}
               </p>
             ) : !rows ? (
               <p>Refresh to check the journal.</p>
@@ -121,6 +124,7 @@ function Choice({
   rows: Entry[];
   review: (post: ReturnType<typeof receiptEntry>) => void;
 }) {
+  const [day, book] = useState(r.day);
   const [wallet, pick] = useState(''),
     [kind, classify] = useState(''),
     [other, select] = useState(''),
@@ -136,7 +140,7 @@ function Choice({
     wallet &&
     rows.some(
       (e) =>
-        e.day === r.day &&
+        e.day === day &&
         (e.src === wallet || e.dest === wallet) &&
         [String(r.amount), String(r.debit)].includes(e.minor) &&
         ['transfer', 'expense', 'income'].includes(e.kind) &&
@@ -144,6 +148,19 @@ function Choice({
     );
   return (
     <>
+      {!r.day && (
+        <label>
+          Booking date from Messages
+          <input
+            type="date"
+            required
+            min="1900-01-01"
+            max={dayInZone(Date.now(), 'Africa/Accra')}
+            value={day}
+            onChange={(e) => book(e.target.value)}
+          />
+        </label>
+      )}
       <label>
         MoMo account
         <select
@@ -201,11 +218,14 @@ function Choice({
         <button
           className="primary"
           disabled={
+            !validBooking(day) ||
             !kind ||
             !accounts.some((x) => x.id === wallet) ||
             (transfer && (!accounts.some((x) => x.id === other) || other === wallet))
           }
-          onClick={() => review({ ...receiptEntry(r, wallet, other, kind), bucket: category || null })}
+          onClick={() =>
+            review({ ...receiptEntry({ ...r, day }, wallet, other, kind), bucket: category || null })
+          }
         >
           Review receipt
         </button>
