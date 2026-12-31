@@ -283,7 +283,7 @@ function Home({ session }: { session: Session }) {
         </div>)}
       </section>}
 
-      {import.meta.env.VITE_CALENDAR_ENABLED === 'true' && workspace && (tab === 'agenda' || tab === 'gai') &&
+      {import.meta.env.VITE_CALENDAR_ENABLED === 'true' && workspace?.kind==='personal' && (tab === 'agenda' || tab === 'gai') &&
         <GoogleCalendar key={'calendar-'+ws} workspace={ws} />}
       {tab==='finance'&&(!canSpend||workspace?.kind!=='personal')&&<section className="life">
         <h1>Money</h1><p>Available only in a personal workspace. Choose Personal in the workspace menu above.</p>

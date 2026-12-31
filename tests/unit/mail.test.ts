@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { mailHandler } from '../../supabase/functions/mail/runtime';
 
 const scope = 'https://www.googleapis.com/auth/gmail.readonly';
-const env = { MAIL_ENABLED:'true', MAIL_ORIGIN:'https://app.invalid', MAIL_REDIRECT:'https://app.invalid/mail-return.html',
+const env={get LIFE_OWNER_ID(){return actor}, MAIL_ENABLED:'true', MAIL_ORIGIN:'https://app.invalid', MAIL_REDIRECT:'https://app.invalid/mail-return.html',
   MAIL_CLIENT_ID:'fixture', MAIL_CLIENT_SECRET:'fixture', MAIL_KEY:btoa('x'.repeat(32)),
   SUPABASE_URL:'https://db.invalid', SUPABASE_ANON_KEY:'fixture' };
 const actor = crypto.randomUUID(), workspace = crypto.randomUUID(), session = crypto.randomUUID();
