@@ -11,7 +11,7 @@ See [ROADMAP.md](ROADMAP.md) for the staging migration order, disabled feature f
 2. **Database**: apply migrations in order — `0001_init.sql`, `0002_hardening.sql`, `0003_planning.sql`
    (SQL editor, or `supabase db push`). Apply only the ones not yet applied. Back up first (Dashboard → Database → Backups).
    Apply database changes before merging app code that needs them.
-3. **Icons**: `public/icon-192.png` and `public/icon-512.png` must be committed (the build refuses to run without them).
+3. **Icons**: All five `public/gai-*.png` assets must be committed (the build refuses to run without them).
 4. **GitHub**: Settings → Pages → Source = *GitHub Actions*. Settings → Secrets and variables → Actions → **Variables**: add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
 5. **Supabase URLs**: the app lives at `https://<user>.github.io/<repo-name>/`. In Supabase → Authentication → URL Configuration, set Site URL to that address and add `https://<user>.github.io/<repo-name>/**` to Redirect URLs.
    Use the **anon / publishable** key only. Never use the `service_role` / `sb_secret_…` key anywhere in this app (the build detects and rejects it).
