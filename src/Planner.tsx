@@ -13,7 +13,7 @@ export function Planner({data,workspace}: Scope) {
   }, []);
   const tasks = dailyPlan(data,workspace,today);
   const urgent = tasks.filter(t => t.due && t.due <= today).length;
-  return <section style={{border:'1px solid #d8dded', padding:12, borderRadius:12, margin:'12px 0'}}>
+  return <section className="panel planner">
     <strong>Daily plan · {today}</strong>
     <p>{urgent} due or overdue · {tasks.length} open · latest device view</p>
     {agendaEnabled && <Commitments data={data} workspace={workspace} day={today} />}

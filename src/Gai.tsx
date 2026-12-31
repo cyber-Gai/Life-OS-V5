@@ -97,8 +97,8 @@ export function Gai({ workspace, data, create, kv }: {
     finally { setBusy(false); }
   }
 
-  return <section style={{ overflowWrap: 'anywhere' }}>
-    <strong>Gai · {remote ? 'AI request' : 'Local commands'}</strong>
+  return <section className="gai">
+    <h1>Gai</h1><strong>{remote ? 'AI request' : 'Local commands'}</strong>
     <p>{remote ? 'The model receives your message and only the saved note you explicitly select below.'
       : 'Try “what’s open?”, “add task Buy milk tomorrow” or “create goal Run 5 km”.'}</p>
     {available && <label><input type="checkbox" disabled={pending || busy || !!response?.draft}
@@ -123,7 +123,7 @@ export function Gai({ workspace, data, create, kv }: {
         setResponse({ text: 'Canceled. A request already sent may count toward the limit.' });
       }}>Stop</button>}
     </form>
-    <div role="status" style={{ whiteSpace: 'pre-wrap', background: '#eef2ff', borderRadius: 10, marginTop: 12 }}>
+    <div role="status" style={{ whiteSpace: 'pre-wrap', background: '#e1efe6', borderRadius: 10, marginTop: 12 }}>
       {response && <div style={{ padding: 14 }}>{response.draft?.entity === 'tasks' ? 'Review task' : response.text}
         {response.draft && <>
           <p>In {workspace.name} · <b>{response.draft.title}</b></p>

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 250" fill="none">
+<defs>
+ <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#155754"/><stop offset=".65" stop-color="#64ac98"/><stop offset="1" stop-color="#d2db9e"/></linearGradient>
+ <linearGradient id="mist"><stop stop-color="#103f3d"/><stop offset="1" stop-color="#103f3d" stop-opacity="0"/></linearGradient>
+ <path id="fir" d="M0 0l6 20-3-2 8 18-5-2 11 19-7-3 11 20-8-4 13 20-23-5v13h-6V81l-23 5 13-20-8 4 11-20-7 3 11-19-5 2 8-18-3 2Z"/>
+</defs>
+<path fill="url(#sky)" d="M0 0h680v250H0z"/>
+<circle cx="463" cy="96" r="48" fill="#ffcd7e"/>
+<g stroke="#fceaba" stroke-width="2" stroke-linecap="round"><path d="M335 65q6-1 10 5 2-7 9-9m-51 24q6-1 9 4 1-6 7-8m49-36q4 0 7 4 1-6 6-7"/></g>
+<path fill="#80b6a0" d="m0 112 226 12 33-14 21-1 36-12 39 9 22-2 33 8 57-14 36 6 48-25 39-2 49-25 41 3v195H0Z"/>
+<path fill="#459588" d="m0 136 202-17 47 3 64-13 35 6 17-3 85 25 25-11 44-6 39-18 46-4 76-39v191H0Z"/>
+<path fill="#256f69" d="m0 115 214-29 29 12 43 10 32 17 69 14 28 11 36-6 50-6 41-15 55-8 83-40v175H0Z"/>
+<path fill="#81bdb0" d="M270 155h290v95H270z"/>
+<path fill="#ffe5a4" d="M440 155h44l-15 2 9 1-26 1 23 3-13 1-12-2 3-3Z"/>
+<path fill="#144f4b" d="M0 106q192-9 272 20l80 5 37 13 27 4 31 9-88 4 40 6-24 83H0Z"/>
+<path fill="#104844" d="m680 107-70 10-52 25-34 6-41 11 51 2-52 8-34 6 61 4 171-8z"/>
+<path fill="#0b3938" d="m680 125-74 28-29 4-30 13-64 15-74 12-48 22-107 31h426Z"/>
+<g fill="#0b3938"><use href="#fir" transform="translate(586 106) scale(.7)"/><use href="#fir" transform="translate(565 130) scale(.49)"/><use href="#fir" transform="translate(615 75) scale(.92)"/><use href="#fir" transform="translate(640 98) scale(.67)"/><use href="#fir" transform="translate(667 45) scale(1.17)"/><use href="#fir" transform="translate(521 148) scale(.42)"/><use href="#fir" transform="translate(536 141) scale(.48)"/></g>
+<path fill="#092f30" d="m0 150 226-16 100 19 52 26 114 28 31 16 157-40v67H0Z"/>
+<g fill="#092f30"><use href="#fir" transform="translate(335 97) scale(.96)"/><use href="#fir" transform="translate(362 133) scale(.64)"/><use href="#fir" transform="translate(391 148) scale(.54)"/><use href="#fir" transform="translate(290 72) scale(1.17)"/><use href="#fir" transform="translate(317 113) scale(.75)"/><use href="#fir" transform="translate(425 172) scale(.36)"/></g>
+<path fill="url(#mist)" d="M0 0h365v250H0z"/>
+</svg>

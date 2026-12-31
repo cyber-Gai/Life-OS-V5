@@ -1,3 +1,5 @@
+import { Icon, Owl } from './marks';
+import './workspace.css';
 import { GoogleCalendar } from './GoogleCalendar';
 import { Mail } from './Mail';
 import { Agenda } from './Agenda';
@@ -21,16 +23,29 @@ export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [ready, setReady] = useState(false);
   useEffect(() => {
+    const close = (e: Event) => document.querySelectorAll<HTMLDetailsElement>('.menu[open]').forEach(menu=>{
+      if (e instanceof KeyboardEvent) {
+        if (e.key !== 'Escape') return;
+        if (menu.contains(document.activeElement)) menu.querySelector('summary')?.focus();
+      } else if (menu.contains(e.target as Node)) return;
+      menu.open=false;
+    });
+    document.addEventListener('click',close);
+    document.addEventListener('keydown',close);
     purgeLegacyShared();
     supabase.auth.getSession().then(({ data }) => { setSession(data.session); setReady(true); });
     const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
-    return () => sub.subscription.unsubscribe();
+    return () => {
+      document.removeEventListener('click',close);
+      document.removeEventListener('keydown',close);
+      sub.subscription.unsubscribe();
+    };
   }, []);
   if (!ready) return <p style={{ padding: 20 }}>Loading…</p>;
   if (!session) return (
-    <main style={{ maxWidth: 420, margin: '20vh auto', padding: 20, textAlign: 'center', fontFamily: 'system-ui' }}>
-      <h1>My Life OS</h1><p>V5</p>
-      <button style={{ padding: '12px 18px', fontSize: 16 }}
+    <main className="login">
+      <Owl/><h1>My Life OS</h1>
+      <button className="primary"
         onClick={() => supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname } })}>
         Sign in with Google
       </button>
@@ -168,21 +183,34 @@ function Home({ session }: { session: Session }) {
   const mine = (m: Mutation) => m.kind === 'delete' ? 'delete it' : `set ${Object.entries(m.payload).map(([k, v]) => `${k} = ${JSON.stringify(v)}`).join(', ')}`;
 
   return (
-    <main style={{ maxWidth: 720, margin: '0 auto', padding: 16, fontFamily: 'system-ui' }}>
-      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <h1 style={{ margin: 0 }}>Life OS</h1>
-        <span>{online ? '🟢 online' : '🟠 offline'}{pending ? ` · ${pending} pending` : ''}</span>
-        <span><button onClick={() => signOut(false)}>Sign out</button> <button onClick={() => signOut(true)} title="Sign out and erase this account's data from this device">Sign out &amp; clear device</button></span>
+    <main className="shell">
+      <header className="top">
+        <div className="brand"><Owl/>Life OS</div>
+        <label className="switch"><Icon name="layers"/>
+          <select aria-label="Workspace" value={ws} onChange={e => setWs(e.target.value)}>
+            {workspaces.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
+          </select><Icon name="down"/>
+        </label>
+        <span className={'sync'+(online?'':' offline')} title={online?'Online':'Offline'}>
+          <Icon name="cloud"/><span>{online?'Online':'Offline'}</span>{pending>0 && <b>{pending} pending</b>}
+        </span>
+        <details className="profile menu">
+          <summary aria-label="Account">{session.user.email?.[0].toUpperCase() ?? 'U'}</summary>
+          <div className="pop">
+            <small>{session.user.email}</small>
+            <button onClick={()=>signOut(false)}>Sign out</button>
+            <button className="danger" onClick={()=>confirm('Sign out and erase this account’s local data from this device?') && signOut(true)}>Sign out &amp; clear device</button>
+          </div>
+        </details>
+        <nav aria-label="Main">
+          {(['goals','tasks','gai'] as const).map(t=><button key={t} onClick={()=>setTab(t)} aria-pressed={tab===t}>
+            {t==='gai'?<Owl/>:<Icon name={t}/>}{t==='goals'?'Goals':t==='tasks'?'Tasks':'Gai'}
+          </button>)}
+          {import.meta.env.VITE_MAIL_ENABLED === 'true' && <button onClick={()=>setTab('mail')} aria-pressed={tab==='mail'}>Gmail</button>}
+          {agendaEnabled && <button onClick={()=>setTab('agenda')} aria-pressed={tab==='agenda'}>Agenda</button>}
+        </nav>
       </header>
-      <p style={{ color: '#667085' }}>{session.user.email}</p>
-      <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
-        <select value={ws} onChange={e => setWs(e.target.value)} style={{ padding: 8 }}>
-          {workspaces.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
-        </select>
-        {(['goals', 'tasks', 'gai'] as const).map(t => <button key={t} onClick={() => setTab(t)} style={{ fontWeight: tab === t ? 700 : 400 }}>{t === 'goals' ? '🎯 Goals & projects' : t === 'tasks' ? '✅ Tasks' : 'Gai'}</button>)}
-        {import.meta.env.VITE_MAIL_ENABLED === 'true' && <button onClick={() => setTab('mail')}>Gmail</button>}
-        {agendaEnabled && <button onClick={() => setTab('agenda')} aria-pressed={tab === 'agenda'}>Agenda</button>}
-      </div>
+      <div className="content">
       {note && <p role="alert" style={{ color: '#b54708' }}>{note}</p>}
 
       {conflictRefs.length > 0 && <section style={{ border: '1px solid #f79009', borderRadius: 10, padding: 12, margin: '12px 0' }}>
@@ -215,8 +243,9 @@ function Home({ session }: { session: Session }) {
             if (wsRef.current !== ws) throw Error('Changed workspace');
             return engine.submit({entity:'habit_logs', kind:'create', entityId:id, workspaceId:ws, baseVersion:null, payload});
           }} />}
-      {ws && loaded === ws && tab !== 'mail' && tab !== 'agenda' && tab !== 'gai' && (tab === 'goals' ? <GoalsView data={data} act={act} /> : <TasksView data={data} act={act} />)}
-      <p style={{ color: '#98a2b3', fontSize: 11 }}>build {__BUILD_ID__}</p>
+      {ws && loaded === ws && tab !== 'mail' && tab !== 'agenda' && tab !== 'gai' && (tab === 'goals' ? <GoalsView key={ws} data={data} act={act} /> : <TasksView key={ws} data={data} act={act} />)}
+      </div>
+      <footer>Life OS · build {__BUILD_ID__}</footer>
     </main>
   );
 }
