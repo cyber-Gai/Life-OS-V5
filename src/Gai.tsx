@@ -174,16 +174,24 @@ export function Gai({ complete,openTasks,initialDump, workspace, data, create, k
       const el=room.current;
       if(!el)return;
       const height=view?.height??innerHeight;
-      const keyboard=innerHeight-height>120;
+      const keyboard=!!view && view.scale===1 && innerHeight-height>100 && !dump && innerWidth<=920;
+      el.classList.toggle('typing',keyboard);
+      if(keyboard){
+        el.style.top=view.offsetTop+'px';
+        el.style.height=height+'px';
+        return;
+      }
+      el.style.removeProperty('top');
       const dock=document.querySelector('.dock');
       const bottom=height-(dock&&!keyboard?Math.max(122,parseFloat(getComputedStyle(dock).bottom)+108):12);
       el.style.height=Math.max(226,bottom-el.getBoundingClientRect().top-window.scrollY)+'px';
     };
     resize();
     view?.addEventListener('resize',resize);
+    view?.addEventListener('scroll',resize);
     window.addEventListener('resize',resize);
-    return ()=>{view?.removeEventListener('resize',resize);window.removeEventListener('resize',resize)};
-  },[]);
+    return ()=>{view?.removeEventListener('scroll',resize);view?.removeEventListener('resize',resize);window.removeEventListener('resize',resize)};
+  },[dump]);
   useEffect(()=>{
     if(!dump && stream.current) stream.current.scrollTop=stream.current.scrollHeight;
   },[question,response,dump]);
@@ -254,7 +262,10 @@ export function Gai({ complete,openTasks,initialDump, workspace, data, create, k
       <button onClick={dismiss}>Cancel</button>
     </fieldset>}
     </div>
-    <div hidden={dump} className="composer">
+    <div hidden={dump} className="composer" onMouseDown={e=>{
+      if(document.activeElement===editor.current && (e.target as Element).closest('label')) e.preventDefault();
+    }}>
+      {available && (localCommand || intent || why || review) && <small>Local review · No AI charge</small>}
       {paid && <small>Paid · $3 monthly cap · Sends only this message{memory?' and selected note':''}</small>}
     {available && <label><input type="checkbox" disabled={localCommand || !!intent || why || !!review || pending || busy || !!response?.draft}
       checked={paid} onChange={e => { setSol(false); choose(undefined); selectMemory(undefined); setRemote(e.target.checked); }} /> Use AI once · paid</label>}

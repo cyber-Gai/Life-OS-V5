@@ -5,7 +5,7 @@ from playwright.sync_api import sync_playwright, expect
 
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=os.getenv('CHROMIUM'))
-    page = browser.new_page(timezone_id='America/Los_Angeles',service_workers='block', viewport={'width':375, 'height':812})
+    page = browser.new_page(has_touch=True,timezone_id='America/Los_Angeles',service_workers='block', viewport={'width':375, 'height':812})
     page.clock.set_fixed_time('2027-01-04T00:15:00Z')
     page.set_default_timeout(4000)
     writes = []
@@ -36,6 +36,7 @@ with sync_playwright() as pw:
                 return route.fulfill(json=dict(url='https://accounts.google.com/o/oauth2/v2/auth?state=calendar',proof='calendar-proof'))
             if item['action'] == 'finish':
                 assert item['proof']=='calendar-proof'
+                if calendar.count('finish')==1: return route.fulfill(status=403,json=dict(category='identity_match',extra='private-fixture'))
                 return route.fulfill(json=dict(handle='calendar-only',until=page.evaluate('Date.now()+600000')))
             assert item['handle']=='calendar-only'
             if item['action'] == 'events':
@@ -136,6 +137,36 @@ with sync_playwright() as pw:
         dock=page.locator('.dock').bounding_box() if width<920 else None
         assert box['y']+box['height']<=(dock['y'] if dock else height), (width,box,dock)
         if os.getenv('CHAT_VIEW'): page.screenshot(path='../view'+str(width)+'.png')
+    if os.getenv('TEST_AI'):
+        message=page.get_by_label('Message Gai')
+        toggle=page.get_by_label('Use AI once')
+        for width in (320,390):
+            page.set_viewport_size(dict(width=width,height=760))
+            message.fill('Keep my draft')
+            page.evaluate('''() => {
+              Object.defineProperty(visualViewport,'height',{configurable:true,value:315})
+              Object.defineProperty(visualViewport,'offsetTop',{configurable:true,value:41})
+              visualViewport.dispatchEvent(new Event('resize'))
+            }''')
+            expect(page.locator('.chatRoom.typing')).to_be_visible()
+            for checked in (True,False):
+                toggle.tap()
+                assert toggle.is_checked()==checked
+                expect(message).to_have_value('Keep my draft')
+                expect(message).to_be_focused()
+                for item in (toggle,message):
+                    box=item.bounding_box()
+                    assert box['y']>=41 and box['y']+box['height']<=356,box
+                assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+            page.evaluate('''() => {
+              delete visualViewport.height
+              delete visualViewport.offsetTop
+              visualViewport.dispatchEvent(new Event('scroll'))
+            }''')
+            expect(page.locator('.chatRoom.typing')).to_have_count(0)
+        message.fill('')
+        page.set_viewport_size(dict(width=375,height=812))
+        assert not prompts
     page.locator('.tools > summary').click()
     ask('summary')
     expect(page.locator(".mine")).to_have_text("summary")
@@ -287,9 +318,13 @@ with sync_playwright() as pw:
         expect(page.get_by_text('Walk')).to_have_count(0)
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     if os.getenv('TEST_CALENDAR'):
-        count = len(prompts),len(writes)
+        count = len(prompts),{json.dumps(w,sort_keys=True) for w in writes}
         click('Gai')
         click('Google Calendar · Read only')
+        click('Connect Calendar')
+        expect(page.get_by_text('Choose the verified Google account used for Life OS.')).to_be_visible()
+        expect(page.get_by_text('private-fixture')).to_have_count(0)
+        assert calendar==['begin','finish']
         click('Connect Calendar')
         expect(page.get_by_label('Owned calendar')).to_have_count(0)
         preview_day=page.get_by_label('Calendar preview day').input_value()
@@ -298,7 +333,7 @@ with sync_playwright() as pw:
         for width in (320,390,1280,375):
             page.set_viewport_size(dict(width=width,height=812))
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
-        assert calendar==['begin','finish']
+        assert calendar==['begin','finish','begin','finish']
         click('Preview day · Ghana time')
         expect(page.get_by_text('<img> Day off')).to_be_visible()
         expect(page.locator('p').filter(has_text='<img> Day off')).to_contain_text('All day')
@@ -315,8 +350,8 @@ with sync_playwright() as pw:
         page.get_by_label('Workspace',exact=True).select_option('two')
         expect(page.get_by_text('Google Calendar · Read only')).to_have_count(0)
         page.get_by_label('Workspace',exact=True).select_option('one')
-        assert calendar==['begin','finish','events','disconnect'] and not mail
-        assert count==(len(prompts),len(writes))
+        assert calendar==['begin','finish','begin','finish','events','disconnect'] and not mail
+        assert count==(len(prompts),{json.dumps(w,sort_keys=True) for w in writes})
     if os.getenv('TEST_SEARCH'):
         click('Gai')
         click('Web search')

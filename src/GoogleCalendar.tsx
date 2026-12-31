@@ -43,8 +43,19 @@ export function GoogleCalendar({workspace}:{workspace:string}) {
     setBusy(true);
     setNotice('');
     setPreview(undefined);
+    let diagnostic='';
     async function invoke(body:object) {
       const {data,error} = await supabase.functions.invoke('calendar',{body:{workspace,...body},signal});
+      if(error?.context instanceof Response && error.context.status===403){
+        const failure=await error.context.json().catch(()=>null);
+        switch(failure?.category){
+          case 'grant_permissions': diagnostic='Calendar permissions did not match. Check the read-only permission.';break;
+          case 'grant_metadata': diagnostic='Google returned an unsupported session type.';break;
+          case 'session_setup': diagnostic='Calendar session protection failed.';break;
+          case 'identity_lookup': diagnostic='Could not verify the Google account.';break;
+          case 'identity_match': diagnostic='Choose the verified Google account used for Life OS.';break;
+        }
+      }
       if (signal.aborted || error) throw Error();
       return data;
     }
@@ -74,7 +85,7 @@ export function GoogleCalendar({workspace}:{workspace:string}) {
     } catch {
       if (!signal.aborted) setNotice(action === 'disconnect'
         ? 'Revocation unconfirmed. Retry or remove access in your Google Account.'
-        : 'Calendar unavailable or consent canceled. Check the account and retry.');
+        : diagnostic || 'Calendar unavailable or consent canceled. Check the account and retry.');
     } finally { active.current=undefined; setBusy(false); }
   }
 

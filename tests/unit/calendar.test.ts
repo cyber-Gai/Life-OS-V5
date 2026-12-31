@@ -9,7 +9,7 @@ const env={get LIFE_OWNER_ID(){return actor},CALENDAR_ENABLED:'true',CALENDAR_CL
   SUPABASE_ANON_KEY:'fixture',SUPABASE_URL:'https://db.invalid'};
 const scopes=['calendar.events.readonly','userinfo.email'].map(x=>'https://www.googleapis.com/auth/'+x).join(' ');
 function setup() {
-  const state={scope:scopes,owner:true,personal:true,mode:"json",email:'user@example.invalid',revoked:false};
+  const state={verified:true,refresh:false,scope:scopes,owner:true,personal:true,mode:"json",email:'user@example.invalid',revoked:false};
   const urls:URL[]=[];
   const calls:any[]=[];
   const day=new Date(Date.now()).toISOString().slice(0,10);
@@ -18,10 +18,10 @@ function setup() {
     const u=new URL(String(input));urls.push(u);
     if(u.pathname.endsWith('/user')) return Response.json({id:actor,email:'user@example.invalid',email_confirmed_at:'yes'});
     if(u.pathname.endsWith('/workspaces')) return Response.json(state.owner&&(state.personal||u.searchParams.get('kind')!=='eq.personal')?[{id:u.searchParams.get('id')?.slice(3)}]:[]);
-    if(u.pathname==='/token') return Response.json({access_token:'fake',scope:state.scope,expires_in:3600,token_type:'Bearer'});
+    if(u.pathname==='/token') return Response.json({...state.refresh?{refresh_token:'fake'}:{},access_token:'fake',scope:state.scope,expires_in:3600,token_type:'Bearer'});
     if(u.pathname==='/revoke'){state.revoked=true;return Response.json({});}
     if(u.href==='https://www.googleapis.com/oauth2/v2/userinfo?fields=email,verified_email')
-      return Response.json({verified_email:true,email:state.email});
+      return Response.json({verified_email:state.verified,email:state.email});
     expect(u.href).toBe('https://calendarmcp.googleapis.com/mcp/v1self');
     expect(init?.method).toBe('POST');
     const rpc=JSON.parse(String(init?.body));calls.push(rpc);
@@ -129,4 +129,30 @@ it('previews the Ghana day across midnight without using device time',async()=>{
    expect(result.events.map((e:{start:string})=>e.start)).toEqual(['2027-01-04T08:00:00.000Z','2027-01-04','2027-01-04T23:45:00.000Z']);
    expect(result.events[2].end).toBe('2027-01-05T00:30:00.000Z');
  }finally{clock.mockRestore()}
+});
+
+it('accepts equivalent email aliases and optional OpenID without widening the request',async()=>{
+  const events=scopes.split(' ')[0];
+  for(const scope of [scopes+' openid','openid email '+events,'email '+scopes,events+' email']){
+    const f=setup();f.state.scope=scope;
+    const r=await f.connect();
+    expect(r.status).toBe(200);
+    expect(r.until).toBeLessThanOrEqual(Date.now()+900000);
+  }
+});
+it('revokes invalid grants and returns only fixed failure categories',async()=>{
+  for(const [change,category] of [
+    [{scope:scopes+' profile'},'grant_permissions'],
+    [{scope:scopes+' https://www.googleapis.com/auth/calendar'},'grant_permissions'],
+    [{scope:scopes.split(' ')[0]+' openid'},'grant_permissions'],
+    [{scope:'openid email'},'grant_permissions'],
+    [{refresh:true},'grant_metadata'],
+    [{verified:false},'identity_match'],
+    [{email:'other@example.invalid'},'identity_match']
+  ] as const){
+    const f=setup();Object.assign(f.state,change);
+    expect(await f.connect()).toEqual({status:403,category});
+    expect(f.state.revoked).toBe(true);
+    expect(f.calls).toHaveLength(0);
+  }
 });

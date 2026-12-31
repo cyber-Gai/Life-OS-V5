@@ -14,6 +14,15 @@ const calendarScope = ['calendar.events.readonly','userinfo.email']
   .map(s => 'https://www.googleapis.com/auth/' + s).join(' ');
 
 
+// Google may echo email aliases and an OpenID marker. Neither replaces Calendar permission.
+function calendarGrant(value:unknown) {
+  if(typeof value!=='string')return false;
+  const [events,email]=calendarScope.split(' ');
+  const granted=new Set(value.trim().split(/ +/).map(s=>s==='email'?email:s));
+  granted.delete('openid');
+  return granted.size===2 && granted.has(events) && granted.has(email);
+}
+
 export function googleHandler(kind:'calendar'|'mail', env:Env, send = fetch) {
   const calendar = kind === 'calendar';
   const scope = calendar ? calendarScope : mailScope;
@@ -113,16 +122,22 @@ export function googleHandler(kind:'calendar'|'mail', env:Env, send = fetch) {
         const grant = await token.json();
         const access = grant.access_token;
         if (!access) return respond(401);
+        let category='grant_permissions';
         try {
-          if (typeof grant.scope !== 'string' || grant.scope.split(' ').sort().join(' ') !== scope.split(' ').sort().join(' ') || grant.refresh_token || grant.token_type !== 'Bearer' ||
+          if(calendar ? !calendarGrant(grant.scope) : grant.scope!==mailScope) throw Error();
+          category='grant_metadata';
+          if ('refresh_token' in grant || grant.token_type !== 'Bearer' ||
               !Number.isInteger(grant.expires_in) || grant.expires_in < 60) throw Error();
           const until = Date.now()+Math.min(grant.expires_in-30,900)*1000;
           const id = crypto.randomUUID();
+          category='session_setup';
           const handle = await seal('access',{access,until,id});
           if (calendar) {
+            category='identity_lookup';
             const identity=await call('https://www.googleapis.com/oauth2/v2/userinfo?fields=email,verified_email',{method:'GET',headers:{Authorization:'Bearer '+access}});
             if(!identity.ok)throw Error();
             const profile=await identity.json();
+            category='identity_match';
             if(profile.verified_email!==true||profile.email?.toLowerCase()!==user.email.toLowerCase())throw Error();
             return respond(200,{until,handle});
           }
@@ -131,7 +146,7 @@ export function googleHandler(kind:'calendar'|'mail', env:Env, send = fetch) {
           return respond(200,{until,handle});
         } catch {
           await revoke(access).catch(()=>undefined);
-          return respond(403);
+          return respond(403,calendar?{category}:{});
         }
       }
       const session = await open('access',b.handle);
