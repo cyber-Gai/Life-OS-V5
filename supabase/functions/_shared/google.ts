@@ -1,3 +1,4 @@
+import { primaryDay } from './primary.ts';
 type Env = Record<string,string|undefined>;
 const mailScope = 'https://www.googleapis.com/auth/gmail.readonly';
 const gmail = 'https://gmail.googleapis.com/gmail/v1/users/me/';
@@ -9,9 +10,9 @@ const decode = (s:string) => Uint8Array.from(atob(s.split('-').join('+').split('
 const clean = (s:unknown,n:number) => typeof s === 'string'
   ? s.replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g,' ').trim().slice(0,n) : '';
 
-const calendarScope = ['calendar.calendarlist.readonly','calendar.events.owned.readonly']
+const calendarScope = ['calendar.events.readonly','userinfo.email']
   .map(s => 'https://www.googleapis.com/auth/' + s).join(' ');
-const calendarAPI = 'https://www.googleapis.com/calendar/v3/';
+
 
 export function googleHandler(kind:'calendar'|'mail', env:Env, send = fetch) {
   const calendar = kind === 'calendar';
@@ -38,7 +39,7 @@ export function googleHandler(kind:'calendar'|'mail', env:Env, send = fetch) {
 
       ['disconnect','action,handle,workspace'],
     ]);
-    if (calendar) shapes.set('events','action,end,handle,selection,start,workspace');
+    if (calendar) shapes.set('events','action,day,handle,workspace');
     else {
       shapes.set('search','action,handle,query,workspace');
       shapes.set('preview','action,handle,selection,workspace');
@@ -74,7 +75,7 @@ export function googleHandler(kind:'calendar'|'mail', env:Env, send = fetch) {
       const raw = decode(keyMaterial);
       if (raw.length !== 32) return respond(503);
       const key = await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt']);
-      const aad = (purpose:string) => encode(JSON.stringify([kind+'-v1',client_id,redirect_uri,user.id,claims.session_id,b.workspace,purpose]));
+      const aad = (purpose:string) => encode(JSON.stringify([calendar?'calendar-primary-v2':'mail-v1',client_id,redirect_uri,user.id,claims.session_id,b.workspace,purpose]));
       async function seal(purpose:string,data:object) {
         const iv = random(12);
         const cipher = await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad(purpose)},key,encode(JSON.stringify(data)));
@@ -99,7 +100,7 @@ export function googleHandler(kind:'calendar'|'mail', env:Env, send = fetch) {
           proof:await seal('flow',{state,verifier,until:Date.now()+300000})});
       }
       const read = async (token:string,path:string) => {
-        const result = await call((calendar ? calendarAPI : gmail)+path,{method:'GET',headers:{Authorization:'Bearer '+token}});
+        const result = await call(gmail+path,{method:'GET',headers:{Authorization:'Bearer '+token}});
         if (!result.ok) throw Error();
         return result.json();
       };
@@ -119,18 +120,11 @@ export function googleHandler(kind:'calendar'|'mail', env:Env, send = fetch) {
           const id = crypto.randomUUID();
           const handle = await seal('access',{access,until,id});
           if (calendar) {
-            const params = new URLSearchParams({minAccessRole:'owner',maxResults:'50',
-              fields:'nextPageToken,items(id,summary,primary,accessRole)'});
-            const list = await read(access,'users/me/calendarList?'+params);
-            const owned = (list.items ?? []).slice(0,50).filter((c:CalendarItem) =>
-              c.accessRole === 'owner' && typeof c.id === 'string' && c.id.length < 512 && c.id.includes('@'));
-            const primary = owned.find((c:CalendarItem) => c.primary);
-            if (primary?.id.toLowerCase() !== user.email.toLowerCase()) throw Error();
-            const calendars = await Promise.all(owned.map(async (c:CalendarItem) => ({
-              name:clean(c.summary,100) || 'Unnamed calendar',
-              selection:await seal(id,{id:c.id,until}),
-            })));
-            return respond(200,{until,handle,calendars,limited:!!list.nextPageToken});
+            const identity=await call('https://www.googleapis.com/oauth2/v2/userinfo?fields=email,verified_email',{method:'GET',headers:{Authorization:'Bearer '+access}});
+            if(!identity.ok)throw Error();
+            const profile=await identity.json();
+            if(profile.verified_email!==true||profile.email?.toLowerCase()!==user.email.toLowerCase())throw Error();
+            return respond(200,{until,handle});
           }
           const profile = await read(access,'profile?fields=emailAddress');
           if (profile.emailAddress.toLowerCase() !== user.email.toLowerCase()) throw Error();
@@ -142,26 +136,7 @@ export function googleHandler(kind:'calendar'|'mail', env:Env, send = fetch) {
       }
       const session = await open('access',b.handle);
       if (action === 'disconnect') return respond((await revoke(session.access)).ok ? 200 : 502);
-      if (calendar) {
-        const selected = await open(session.id,b.selection);
-        const start = Date.parse(b.start), end = Date.parse(b.end);
-        if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || end-start > 26*3600000 ||
-            Math.abs(start-Date.now()) > 91*86400000) return respond(400);
-        const params = new URLSearchParams({timeMin:new Date(start).toISOString(), timeMax:new Date(end).toISOString(),
-          singleEvents:'true',orderBy:'startTime',maxResults:'25',timeZone:'UTC',showDeleted:'false',
-          fields:'nextPageToken,items(summary,start(date,dateTime),end(date,dateTime))'});
-        const list = await read(session.access,'calendars/'+encodeURIComponent(selected.id)+'/events?'+params);
-        const events = (list.items ?? []).slice(0,25).flatMap((event:GoogleEvent) => {
-          const title = clean(event.summary,140) || 'Busy';
-          const from = event.start?.date, to = event.end?.date;
-          if (from && to && day(from) && day(to) && from < to)
-            return [{title,start:from,end:to,allDay:true}];
-          const a = Date.parse(event.start?.dateTime ?? ''), z = Date.parse(event.end?.dateTime ?? '');
-          if (!Number.isFinite(a) || !Number.isFinite(z) || z<a || a>=end || z<=start) return [];
-          return [{title,start:new Date(a).toISOString(),end:new Date(z).toISOString(),allDay:false}];
-        });
-        return respond(200,{events,limited:!!list.nextPageToken});
-      }
+      if(calendar)return respond(200,await primaryDay(call,session.access,b.day));
       if (action === 'search') {
         const q = b.query.trim();
         if (!q || q.length>120 || clean(q,120)!==q) return respond(400);
@@ -182,9 +157,3 @@ export function googleHandler(kind:'calendar'|'mail', env:Env, send = fetch) {
     } catch { return respond(400); }
   };
 }
-
-type CalendarItem = {id:string;summary?:string;primary?:boolean;accessRole:string};
-type EventTime = {date?:string;dateTime?:string};
-type GoogleEvent = {summary?:string;start?:EventTime;end?:EventTime};
-const day = (value:string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)) &&
-  new Date(value).toISOString().slice(0,10) === value;

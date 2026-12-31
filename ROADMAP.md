@@ -26,7 +26,7 @@ Gai shows open counts and up to three task titles from the current local view. S
 
 ## M3 — task scheduling and daily planning ready for review
 
-In Ask Gai, task and goal drafts can be confirmed through the existing create action. Task previews recognize trailing today, tomorrow or YYYY-MM-DD in local time. Review the editable title, date, priority and active project with parent goal before confirming. V5 links tasks to goals via projects. Daily plan uses the current device view including pending changes. It shows all overdue and today items, filling up to three slots with later tasks. Priority breaks ties within groups. When Agenda is enabled, timed commitments and overlap warnings appear above tasks. Workspace switches discard drafts. No edits, deletes or external actions.
+In Ask Gai, task and goal drafts can be confirmed through the existing create action. Task previews recognize trailing today, tomorrow or YYYY-MM-DD in Ghana time. Review the editable title, date, priority and active project with parent goal before confirming. V5 links tasks to goals via projects. Daily plan uses the current device view including pending changes. It shows all overdue and today items, filling up to three slots with later tasks. Priority breaks ties within groups. When Agenda is enabled, timed commitments and overlap warnings appear above tasks. Workspace switches discard drafts. No edits, deletes or external actions.
 
 ## M4 — explicit workspace memory
 
@@ -56,7 +56,7 @@ See [MAIL.md](MAIL.md) for the separate consent flow, setup, temporary session l
 
 ## Google Calendar and web search candidates
 
-Calendar offers an explicit day preview of one owned calendar from Gai or Agenda. Search uses a separate visible query and the existing budget ledger. Both default off and have only been tested with simulated providers. See [the staging checklist](STAGING.md) for settings, acceptance and rollback.
+Calendar offers an explicit day preview of the primary calendar via [Google MCP](CALENDAR.md) from Gai or Agenda. Search uses a separate visible query and the existing budget ledger. Both default off and have only been tested with simulated providers. See [the staging checklist](STAGING.md) for settings, acceptance and rollback.
 
 Separate local PostgreSQL 19 beta test using 20 pooled connections and migration 0004 with fixture ownership tables: ten identical requests reserved once. Twenty unique simultaneous requests then consumed only the four remaining slots.
 

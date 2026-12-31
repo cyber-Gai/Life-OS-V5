@@ -27,6 +27,7 @@ jobs:
         env:
           VITE_FINANCE: 'true'
           VITE_GAI_ENABLED: 'true'
+          VITE_CALENDAR_ENABLED: 'true'
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
           GITHUB_SHA: ${{ github.sha }}

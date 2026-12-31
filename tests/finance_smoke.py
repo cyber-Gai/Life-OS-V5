@@ -109,6 +109,7 @@ with sync_playwright() as pw:
     page.context.set_offline(False)
     expect(page.locator('.finance .hero')).to_contain_text('1,250.00')
     click('Gai')
+    click('Brain dump')
     field('Brain dump').fill('Expense: GHS 5 Bus today')
     click('Review lines')
     expect(field('Item workspace')).to_be_disabled()
@@ -126,6 +127,7 @@ with sync_playwright() as pw:
     save()
     assert len(posts)==old+1
     click('Gai')
+    click('Brain dump')
     expect(page.get_by_label('Brain dump')).to_be_visible()
     expect(page.locator('.proposal')).to_have_count(0)
     page.set_viewport_size(dict(width=390,height=920))
