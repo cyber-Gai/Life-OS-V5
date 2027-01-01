@@ -1,4 +1,6 @@
-import {markSnapshot} from './lib/across';
+import {safeStep} from './lib/steps';
+import {localDay} from './lib/planner';
+import {markSnapshot,recent} from './lib/across';
 import { unchanged } from './lib/complete';
 import { Inbox } from './Inbox';
 import {blank,type Batch,type MoneyDraft} from './lib/inbox';
@@ -306,7 +308,12 @@ function Home({ session }: { session: Session }) {
           setBatches(all=>({...all,[ws]:{...all[ws],items:(all[ws]?.items??[]).filter(i=>i.id!==id)}}));
         }} />}
       {tab === 'mail' && workspace && <Mail key={ws} workspace={ws} />}
-      {tab === 'gai' && workspace && loaded===ws && <Gai owned={owned} visit={visit} today={()=>navigate('agenda')} openTasks={()=>navigate('tasks')} complete={owned.some(w=>w.id===ws)?row=>exclusive(async()=>{
+      {tab === 'gai' && workspace && loaded===ws && <Gai createStep={(source,payload)=>exclusive(async()=>{
+        const [cache,queue]=await Promise.all([loadCache(kv,ws),outbox.list()]);
+        if(!current.current||wsRef.current!==ws||!owned.some(w=>w.id===ws)||!recent(kv,ws,Date.now())||
+          !safeStep(source,ws,localDay(),cache,queue,payload))throw Error();
+        await act.create('tasks',payload);
+      })} owned={owned} visit={visit} today={()=>navigate('agenda')} openTasks={()=>navigate('tasks')} complete={owned.some(w=>w.id===ws)?row=>exclusive(async()=>{
         const [cache,queue]=await Promise.all([loadCache(kv,ws),outbox.list()]);
         if(!current.current || wsRef.current!==ws || !unchanged(row,cache.tasks,ws) ||
           queue.some(m=>m.workspaceId===ws && m.entity==='tasks' && m.entityId===row.id)) throw Error();

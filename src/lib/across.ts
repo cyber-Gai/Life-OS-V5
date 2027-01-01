@@ -1,3 +1,4 @@
+import {stepRequest} from './steps';
 import type {Data,Workspace} from './types';
 import type {KV} from './kv';
 import {dayBounds,planningZone} from './dates';
@@ -62,6 +63,7 @@ export async function snapshots(kv:KV,owned:Workspace[],active:string,data:Data,
 }
 
 export function followUp(input:string){
+  if(stepRequest(input))return 'steps';
   const s=input.toLowerCase().replace(/’/g,"'").trim().replace(/[.?!]+$/,'');
   if(/^(?:show |check |summari[sz]e )?(?:all |across |across all |other |my )+(?:my )?workspaces$|^(?:what.*|plan.*) (?:across|in) (?:all |my |other )+workspaces$/.test(s))return 'across';
   if(/^(what about (the )?(others|other workspaces)|and the others)$/.test(s))return 'across';
@@ -72,6 +74,6 @@ export function followUp(input:string){
   if(/^(when|when should i (do|start) (it|that)|what time|find (me )?a time)$/.test(s))return 'when';
   if(/^(what (context|memory) are you using|what do you remember about me)$/.test(s))return 'context';
   if(/^(i (just )?(finished|did|completed) (it|that)|done|mark (it|that) (as )?done|complete (it|that))$/.test(s))return 'finished';
-  if(/^(hi|hello|hey)( gai)?$|^(i'm overwhelmed|i feel overwhelmed|where do i start|help me get started)$/.test(s))return 'focus';
+  if(/^(hi|hello|hey)( gai)?$/.test(s))return 'focus';
   if(/^(do (it|that)( again)?|mark (it|them) (as )?done|complete (it|them)|yes|confirm|repeat that)$/.test(s))return 'clarify';
 }

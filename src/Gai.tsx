@@ -1,3 +1,5 @@
+import {stepRequest,steps,namedTask,type Source} from './lib/steps';
+type Answer=Reply & {source?:Source};
 import {Recap} from './Recap';
 import {Across} from './Across';
 import {recent,followUp,type AcrossProps} from './lib/across';
@@ -24,7 +26,8 @@ import { supabase } from './lib/supabase';
 const available = import.meta.env.VITE_GAI_ENABLED === 'true';
 type Turn = { question: string; answer: string };
 
-export function Gai({ owned,visit,today,complete,openTasks,initialDump, workspace, data, create, kv, children }: AcrossProps & {
+export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDump, workspace, data, create, kv, children }: AcrossProps & {
+  createStep:(source:Source,payload:Record<string,unknown>)=>Promise<void>;
   today:()=>void; complete?: (row:Task)=>Promise<void>; openTasks:()=>void;
   initialDump:boolean; children?:React.ReactNode;
   workspace: Workspace; data: Data; create: Actions['create']; kv: KV;
@@ -33,7 +36,7 @@ export function Gai({ owned,visit,today,complete,openTasks,initialDump, workspac
   const [history, setHistory] = useState<Turn[]>([]);
   const editor = useRef<HTMLInputElement>(null);
   const [input, setInput] = useState('');
-  const [response, setResponse] = useState<Reply>();
+  const [response, setResponse] = useState<Answer>();
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
   const [warning, setWarning] = useState('');
@@ -138,13 +141,23 @@ export function Gai({ owned,visit,today,complete,openTasks,initialDump, workspac
     setResponse(undefined);
     setPending(true);
     try {
-      let result: Reply;
+      let result: Answer;
       display(false);setRecap(undefined);
       const priorFocus=focus.current;
       const fresh=!!complete&&navigator.onLine&&recent(kv,workspace.id,Date.now());
       const valid=priorFocus&&fresh&&localDay()===priorFocus.day&&unchanged(priorFocus.task,data.tasks,workspace.id);
       if(!why&&follow!=='when'||!valid)focus.current=undefined;
-      if(follow==='resume'&&!review){
+      if(follow==='steps'&&!review){
+        const request=stepRequest(input);
+        const day=localDay();
+        const task=request?.kind==='prior'?(valid?priorFocus?.task:undefined):
+          request?.kind==='named'?namedTask(data.tasks,workspace.id,request.title):
+          dailyPlan(data,workspace.id,day).find(t=>!t.due||t.due<=day);
+        if(!fresh)result={text:'Let’s pause here. Reconnect in a workspace you own so I can check the current tasks.'};
+        else if(!task)result={text:request?.kind==='start'?'One small thing is enough. What would you like to tackle? Try “Break down” and an open task title.':
+          'Which open task in '+workspace.name+'? Try “Break down” and its exact title. If two titles match, check Plan first.'};
+        else result={source:{task,day},text:'You don’t have to finish it all now. For “'+task.title+'”, try just the first step. Pick any idea to edit it as a separate task.'};
+      }else if(follow==='resume'&&!review){
         if(complete)setRecap('screen');
         result={text:complete?'Let’s pick up in '+workspace.name+'.':'Reconnect in a workspace you own to check earlier requests.'};
       }else if(follow==='context'&&!review){
@@ -266,10 +279,13 @@ export function Gai({ owned,visit,today,complete,openTasks,initialDump, workspac
     setBusy(true);
     setResponse(undefined);
     try {
-      await create(draft.entity, payload ?? { title: draft.title });
+      if(response?.source){
+        if(!complete||!payload)throw Error();
+        await createStep(response.source,payload);
+      }else await create(draft.entity, payload ?? { title: draft.title });
       lastAction.current='Queued '+(draft.entity==='tasks'?'task':'goal')+' · '+String(payload?.title??draft.title)+'. Check sync in Plan.';
       setResponse({ text: 'Queued for sync. Check the sync status above.' });
-    } catch { lastAction.current='Queue unconfirmed. Check Plan.';setResponse({ text: 'Could not queue this item. Check the workspace before retrying.' }); }
+    } catch { lastAction.current='Queue unconfirmed. Check Plan.';setResponse({ text: response?.source?'Step unconfirmed. Check Plan for an existing task or changed details before retrying.':'Could not queue this item. Check the workspace before retrying.' }); }
     finally { confirming.current=false; setBusy(false); }
   }
 
@@ -363,10 +379,18 @@ export function Gai({ owned,visit,today,complete,openTasks,initialDump, workspac
       {pending && <small>Waiting for AI…</small>}
     <div role="status" style={{ whiteSpace: 'pre-wrap', background: '#e1efe6', borderRadius: 10, marginTop: 12 }}>
       {response && <div style={{ padding: 14 }}>{response.draft?.entity === 'tasks' ? 'Review task' : response.text}
+        {response.source&&!response.draft&&complete&&<div style={{display:'grid',gap:6}}>
+          {steps(response.source.task.title).map(title=><button key={title} disabled={busy||pending||!!input} onClick={()=>{
+            setRemote(false);setSol(false);selectMemory(undefined);
+            setResponse({...response,draft:{entity:'tasks',title}});
+          }}>{title}</button>)}
+          <button onClick={dismiss}>Dismiss steps</button>
+        </div>}
         {response.draft && <>
+          {response.source&&<small>Separate task · Original unchanged · Choose a due date if needed.</small>}
           <p>In {workspace.name} · <b>{response.draft.title}</b></p>
           {response.draft.entity === 'tasks'
-            ? <TaskPreview data={data} workspace={workspace.id} title={response.draft.title} submit={confirmDraft} disabled={busy} />
+            ? <TaskPreview sourceProject={response.source?(response.source.task.project_id??null):undefined} data={data} workspace={workspace.id} title={response.draft.title} submit={confirmDraft} disabled={busy} />
             : <form className="add" onSubmit={e=>{
                 e.preventDefault();
                 const title = String(new FormData(e.currentTarget).get('title')).trim();
@@ -379,6 +403,7 @@ export function Gai({ owned,visit,today,complete,openTasks,initialDump, workspac
         </>}
         {!response.draft && !review && !recap && (['focus','when'].includes(followUp(question)??'')?
           <button onClick={today}>Check Today</button>:<button onClick={openTasks}>Open tasks</button>)}
+        {!response.draft&&!review&&focus.current&&<button disabled={busy||pending||!!input||remote} onClick={()=>{setInput('Break this down');editor.current?.focus()}}>Break this down</button>}
         {!response.draft&&!review&&focus.current&&<button disabled={busy||pending} onClick={()=>{
           focus.current=undefined;setResponse({text:'Suggestion cleared. Your task is unchanged.'});
         }}>Clear suggestion</button>}

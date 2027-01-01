@@ -28,6 +28,9 @@ def route(r):
     if r.request.method=='GET':
         return r.fulfill(json=data.get(u.path.split('/')[-1],[]) if 'eq.one' in u.query else [])
     writes.append(r.request.post_data_json)
+    if writes[-1]['p_kind']=='update' and writes[-1]['p_id']=='1' and any(w['p_kind']=='update' for w in writes[:-1]):
+        data['tasks'][1].update(done=True,version=2)
+        return r.fulfill(json=dict(status='applied',version=2))
     if len(writes)>2 and writes[-1]['p_kind']=='create' and writes[-1]['p_entity']=='tasks': return r.fulfill(json=dict(status='applied',version=1))
     r.abort()
 
@@ -73,6 +76,12 @@ with sync_playwright() as pw:
         page.get_by_role('button',name='Ask',exact=True).click()
     ask("What’s next?")
     expect(page.get_by_role('status')).to_contain_text('Collect the map')
+    ask('Break this down')
+    page.get_by_role('button',name='Define what finished looks like',exact=False).click()
+    expect(page.get_by_label('Goal and project')).to_have_value('p')
+    expect(page.get_by_label('Due',exact=True)).to_have_value('')
+    page.get_by_role('button',name='Cancel',exact=True).click()
+    ask("What's next?")
     ask('Why?')
     expect(page.get_by_role('status')).to_contain_text('overdue tasks first')
     ask('When?')
@@ -85,6 +94,11 @@ with sync_playwright() as pw:
     expect(page.get_by_role('status')).to_contain_text('Nothing queued')
     ask('I finished it')
     expect(page.locator('.finishTasks')).to_have_count(0)
+    ask("I'm overwhelmed")
+    expect(page.get_by_role('status')).to_contain_text('Collect the map')
+    page.get_by_text('Dismiss steps').click()
+    ask('Break down missing')
+    expect(page.get_by_role('status')).to_contain_text('exact title')
     page.get_by_label('Use AI once').check()
     ask('Check all my tasks today as done')
     review=page.locator('.finishTasks')
@@ -106,6 +120,12 @@ with sync_playwright() as pw:
     expect(page.get_by_role('status')).to_contain_text('Queued · Book a train')
     ask('Do it again')
     expect(review).to_have_count(0)
+    ask('Break down Plan a hike')
+    page.get_by_role('button',name='List dates and constraints',exact=False).click()
+    page.get_by_label('Task title').fill('List two routes')
+    page.get_by_label('Due',exact=True).fill('2026-05-02')
+    page.get_by_role('button',name='Confirm creation').evaluate('(b)=>{b.click();b.click()}')
+    expect(page.get_by_role('status')).to_contain_text('Queued for sync')
     page.get_by_role('navigation').get_by_role('button',name='Today').click()
     expect(page.get_by_label('Daily progress')).to_have_attribute('value','1')
     page.get_by_label('Morning walk').click()
@@ -124,6 +144,8 @@ with sync_playwright() as pw:
     assert writes[0]['p_payload']['due']=='2026-05-01'
     updates=[w for w in writes if w['p_payload']=={'done':True} and w['p_entity']=='tasks']
     assert len({w['p_op_id'] for w in updates})==1 and updates[0]['p_id']=='1'
+    steps=[w for w in writes if w['p_payload'].get('title')=='List two routes']
+    assert len({w['p_op_id'] for w in steps})==1 and steps[0]['p_payload']['due']=='2026-05-02'
     page.context.unroute_all(behavior='wait')
     browser.close()
     print('Today entry, local date, priorities, recurring events, offline changes and isolation passed')

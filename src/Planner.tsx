@@ -41,14 +41,14 @@ export function Planner({data,workspace,local}: Scope & {local?:Preference}) {
   </section>;
 }
 
-export function TaskPreview({data, workspace, title, submit, disabled}: Scope & {
-  title:string; submit:(payload:Record<string,unknown>)=>void; disabled:boolean;
+export function TaskPreview({data, workspace, title, submit, disabled,sourceProject}: Scope & {
+  sourceProject?:string|null; title:string; submit:(payload:Record<string,unknown>)=>void; disabled:boolean;
 }) {
-  const [initial] = useState(() => schedule(title));
+  const [initial] = useState(() => sourceProject===undefined?schedule(title):{title,due:''});
   const [name,setName] = useState(initial.title);
   const [due,setDue] = useState(initial.due);
   const [priority,setPriority] = useState('Medium');
-  const [project,setProject] = useState('');
+  const [project,setProject] = useState(sourceProject??'');
   const projects = data.projects.filter(p => p.workspace_id === workspace && p.status === 'active');
   const goal = (id:string|null) => data.goals.find(g => g.workspace_id === workspace && g.id === id)?.title;
   const stale = !!project && !projects.some(p => p.id === project);
