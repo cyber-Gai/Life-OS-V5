@@ -461,7 +461,7 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
     </div>
     {!dump && (cloudNotice||cloud) && <small className="chatNotice" aria-live="polite">{cloudNotice||'Saving across devices · '+workspace.name}</small>}
     <div hidden={dump} className="composer"  onMouseDown={e=>{
-      if(document.activeElement===editor.current && (e.target as Element).closest('label')) e.preventDefault();
+      if(document.activeElement===editor.current && (e.target as Element).closest('label,button')) e.preventDefault();
     }}>
       {(chat||noteIntent)&&!paid&&<small>Local conversation · Not saved</small>}
       {available && !chat && !noteIntent && (follow || localCommand || intent || why || review) && <small>Local review · No AI charge{follow||why?' · Not saved':''}</small>}

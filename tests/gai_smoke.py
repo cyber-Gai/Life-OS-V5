@@ -239,6 +239,13 @@ with sync_playwright() as pw:
             click('Send to AI')
             expect(page.get_by_role('status')).to_contain_text('spending limit')
             assert len(prompts)==3 and 'memory' not in prompts[-1]
+            page.set_viewport_size(dict(width=320,height=760))
+            page.get_by_label('Use AI once').check()
+            page.get_by_label('Message Gai').fill('How to prepare?')
+            page.get_by_role('button',name='Review AI request',exact=True).tap()
+            expect(dialog.locator('pre')).to_have_text('How to prepare?')
+            dialog.get_by_text('Cancel',exact=True).click()
+            assert len(prompts)==3
             page.set_viewport_size(dict(width=375,height=812))
             click('Request history (1)')
             click('Forget')
