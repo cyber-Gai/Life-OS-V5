@@ -5,3 +5,4 @@ dialog.aiReview{width:min(29rem,92vw);max-height:80dvh;overflow:auto;color:var(-
 .aiReview .reviewControls{margin-top:16px;display:flex;flex-wrap:wrap;gap:6px}
 .aiReview button{min-height:44px}
 [data-theme=dark] dialog.aiReview{background:#122b2b;color:#f4f3e9}
+.aiReview :is(textarea,select){display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box;font-size:16px;margin:8px 0}

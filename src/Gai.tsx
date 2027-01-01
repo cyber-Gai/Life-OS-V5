@@ -1,3 +1,4 @@
+import {excerpts,withExcerpt} from './lib/excerpt';
 import {AiReview,type SelectedNote} from './AiReview';
 import {memoryRequest,type Request} from './lib/memoryTalk';
 import {listen,type Cue} from './lib/listen';
@@ -141,7 +142,17 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
     finally{setBusy(false)}
   }
 
-  async function ask(approved=false) {
+  const [allowed,allow]=useState(false);
+  useEffect(()=>{
+    let current=true;
+    if(preview&&complete&&!memory){
+      kv.get<string[]>('gai:context:excluded').then(ids=>{
+        if(current&&(!ids||Array.isArray(ids)&&!ids.includes(workspace.id)))allow(true)
+      }).catch(()=>{});
+    }else allow(false);
+    return ()=>{current=false};
+  },[preview,!!complete,memory,workspace.id,kv]);
+  async function ask(approved=false,extra='') {
     if(active.current)return;
     if(paid&&!approved){previewAI(true);return}
     if(approved&&(!paid||!navigator.onLine))return;
@@ -248,8 +259,15 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
           result={text:scope+'\nSelect the tasks you finished. This local snapshot may be out of date.'};
         }
       }else if (paid && available) {
+        if(extra){
+          const excluded=await kv.get<string[]>('gai:context:excluded');
+          if(memory||!complete||!recent(kv,workspace.id,Date.now())||!navigator.onLine||
+            (excluded!==undefined&&(!Array.isArray(excluded)||excluded.includes(workspace.id)))||controller.signal.aborted){
+            setResponse({text:'Context unavailable. Nothing sent.'});return;
+          }
+        }
         const { data: answer, error } = await supabase.functions.invoke('gai', {
-          body: { workspace: workspace.id, message: input, rid: crypto.randomUUID(), ...(sol?{sol:true}:{}), ...(memory ? {memory:memory.revision} : {}) },
+          body: { workspace: workspace.id, message: withExcerpt(input,extra), rid: crypto.randomUUID(), ...(sol?{sol:true}:{}), ...(memory ? {memory:memory.revision} : {}) },
           signal: controller.signal,
         });
         if(error?.context?.status===429){
@@ -265,11 +283,11 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
       else result={chat:true,text:available?'I’m not sure what you mean yet. What would you like help with? For a broader question, use AI once with just the details you want to share.':'I’m not sure what you mean yet. Are you looking for a listening ear or help with a task?'};
       if (controller.signal.aborted) return;
       setResponse(result);
-      if(cloud && canSync && !result.chat && !follow && !why){
+      if(!extra && cloud && canSync && !result.chat && !follow && !why){
         try{await saveCloud({question:input,answer:result.text})}
         catch{setCloud(undefined);notify('Sync paused. Last save unconfirmed. Reload saved chat to check.')}
       }
-      if (!result.chat && !follow && !why && remember && ready) await store([...history, { question: input, answer: result.text }].slice(-20));
+      if (!extra && !result.chat && !follow && !why && remember && ready) await store([...history, { question: input, answer: result.text }].slice(-20));
       setInput('');
     } catch {
       if (!controller.signal.aborted) setResponse({ text: 'AI unavailable. A sent request may count toward the limit. Nothing retried.' });
@@ -352,10 +370,11 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
     if(!dump && stream.current) stream.current.scrollTop=tools.current?.open && (!question||request)?0:stream.current.scrollHeight;
   },[question,response,dump,recap]);
   return <section ref={room} className="gai chatRoom">
-    {preview&&paid&&<AiReview message={input} sol={sol} memory={memory} saving={!!cloud||remember}
+    {preview&&paid&&<AiReview options={allowed&&complete&&!memory&&recent(kv,workspace.id,Date.now())?
+      excerpts(data,workspace.id,[...turns.map(t=>t.question),question]):[]} message={input} sol={sol} memory={memory} saving={!!cloud||remember}
       cancel={()=>{previewAI(false);setRemote(false);setSol(false);selectMemory(undefined)}}
       edit={()=>{previewAI(false);editor.current?.focus()}}
-      send={()=>{previewAI(false);void ask(true)}}/>}
+      send={extra=>{previewAI(false);void ask(true,extra)}}/>}
     <header className="gaiIntro"><Owl/><h1>Gai</h1>
       <button disabled={busy||pending||!!review||!!response?.draft} onClick={today}>Today</button>
       <button title="Ask Gai" aria-pressed={!dump} onClick={()=>{requestNote(undefined);mode(false);if(tools.current)tools.current.open=false}}>Talk</button>
@@ -461,7 +480,7 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
     </div>
     {!dump && (cloudNotice||cloud) && <small className="chatNotice" aria-live="polite">{cloudNotice||'Saving across devices · '+workspace.name}</small>}
     <div hidden={dump} className="composer"  onMouseDown={e=>{
-      if(document.activeElement===editor.current && (e.target as Element).closest('label')) e.preventDefault();
+      if(document.activeElement===editor.current && (e.target as Element).closest('label,button')) e.preventDefault();
     }}>
       {(chat||noteIntent)&&!paid&&<small>Local conversation · Not saved</small>}
       {available && !chat && !noteIntent && (follow || localCommand || intent || why || review) && <small>Local review · No AI charge{follow||why?' · Not saved':''}</small>}
