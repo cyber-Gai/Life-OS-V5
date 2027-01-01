@@ -189,14 +189,59 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
   const [cloudNotice,notify]=useState('');
   const tools=useRef<HTMLDetailsElement>(null);
 
-  async function resume(){
+  const keepKey='gai:keep-cloud:v1:'+workspace.id;
+  const [keep,setKeep]=useState(false);
+  useEffect(()=>{
+    if(!canSync)return;
+    const controller=new AbortController();
+    setBusy(true);
+    void kv.get<boolean>(keepKey).then(async enabled=>{
+      if(controller.signal.aborted||enabled!==true)return;
+      setKeep(true);
+      await resume('restore',controller.signal);
+    }).catch(()=>{
+      if(!controller.signal.aborted)notify('History setting unavailable. Saving is off for this visit.');
+    }).finally(()=>{if(!controller.signal.aborted)setBusy(false)});
+    return ()=>controller.abort();
+  },[canSync,kv,keepKey]);
+
+  async function currentOwner(){
+    const {data,error}=await supabase.auth.getSession();
+    if(error||data.session?.user.id!==uid)throw Error();
+  }
+  async function disableKeep(){
+    setCloud(undefined);setRecap(undefined);
+    if(keep){
+      try{await kv.del(keepKey);setKeep(false)}
+      catch{notify('Saving paused here. Could not remove the device setting. Retry before leaving.');return false}
+    }
+    return true;
+  }
+  async function stopSaving(){
+    setBusy(true);
+    if(await disableKeep())notify('Saving stopped. Saved chat remains available.');
+    setBusy(false);
+  }
+  async function resume(mode:'visit'|'keep'|'restore'='visit',signal?:AbortSignal){
     if(!canSync||busy||pending||review||response?.draft)return;
-    if((question||turns.length) && !confirm('Replace this screen with saved chat? Unsynced exchanges will leave this view.'))return;
+    if(mode!=='restore'&&!(mode==='keep'&&cloud)&&(question||turns.length) && !confirm('Replace this screen with saved chat? Unsynced exchanges will leave this view.'))return;
     setBusy(true);
     try{
+      if(mode==='keep'&&cloud){
+        await currentOwner();
+        await kv.set(keepKey,true);
+        setKeep(true);notify('History on · '+workspace.name);return;
+      }
+      await currentOwner();
+      if(signal?.aborted)return;
       const {data:row,error}=await supabase.from('gai_conversation').select('revision,turns')
-        .eq('workspace_id',workspace.id).maybeSingle();
+        .eq('workspace_id',workspace.id).eq('actor',uid).abortSignal(signal??new AbortController().signal).maybeSingle();
       if(error)throw error;
+      await currentOwner();
+      if(signal?.aborted)return;
+      if(mode==='keep'){await kv.set(keepKey,true);setKeep(true)}
+      if(mode==='restore'&&await kv.get<boolean>(keepKey)!==true){setKeep(false);return}
+      if(signal?.aborted)return;
       const prior:Turn[]=row?.turns??[];
       focus.current=undefined;lastAction.current='';display(false);setRecap(undefined);
       requestNote(undefined);setTurns(prior.slice(0,-1));
@@ -208,11 +253,14 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
       setCloud({revision:row?.revision??null});
       notify('');
       if(tools.current)tools.current.open=false;
-    }catch{notify('Could not load saved chat. Reconnect and try again.')}
-    finally{setBusy(false)}
+    }catch{
+      if(!signal?.aborted){setCloud(undefined);notify('Could not continue saved chat. Saving paused. Check Memory to retry.')}
+    }finally{if(!signal?.aborted)setBusy(false)}
   }
   async function saveCloud(turn?:Turn){
     if(!cloud||!canSync)return;
+    await currentOwner();
+    if(turn&&keep&&await kv.get<boolean>(keepKey)!==true){setKeep(false);throw Error()}
     const {data:rev,error}=await supabase.rpc('change_gai_conversation',{
       ws:workspace.id,expected:cloud.revision,operation:turn?'append':'clear',...turn
     });
@@ -224,6 +272,7 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
       !confirm('Erase saved chat for this workspace across devices? Separate local history and saved memory stay intact.'))return;
     setBusy(true);
     try{
+      if(!await disableKeep())return;
       await saveCloud();
       requestNote(undefined);setCloud(undefined);forgetContext();setTurns([]);focus.current=undefined;lastAction.current='';display(false);setRecap(undefined);setQuestion('');setResponse(undefined);notify('Saved chat erased.');
     }catch{setCloud(undefined);notify('Erase unconfirmed. Reload saved chat before retrying.')}
@@ -541,10 +590,14 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
     <Planner local={local} data={data} workspace={workspace.id} />
     {import.meta.env.VITE_SEARCH_ENABLED === "true" && <WebSearch workspace={workspace.id} />}
     {canSync && <section className="syncChat"><h3>Private chat · {workspace.name}</h3>
-      <p>Continue across devices and save the next questions and replies here, including canceled previews. Keeps the latest 20. Saving stops when you leave Gai. Previous local history stays on this device. Saved history stays out of AI context. Live Luna context uses its own setting.</p>
-      <button disabled={busy||pending||!!review||!!response?.draft} onClick={resume}>{cloud?'Reload saved chat':'Continue & save across devices'}</button>
+      <p>Save the latest 20 eligible exchanges in this workspace, including canceled previews. AI replies and direct requests can be saved. Local check-ins, listening, follow-ups and earlier device history stay out. Saved chat is never added to AI context.</p>
+      <label><input type="checkbox" checked={keep} disabled={busy||pending||!!review||!!response?.draft}
+        onChange={e=>void (e.target.checked?resume('keep'):stopSaving())}/> Keep my chat history on</label>
+      <p>Automatically continue on this browser after reopening or signing back in. Choose separately on each device and workspace. Turning off stops saving here and keeps saved chat.</p>
+      <button disabled={busy||pending||!!review||!!response?.draft} onClick={()=>void resume()}>{cloud?'Reload saved chat':keep?'Retry saved chat':'Continue & save across devices'}</button>
+      {!cloud&&!keep&&<small>Continue once saves until you leave Gai.</small>}
       {cloud && <>
-        <button disabled={pending||busy} onClick={()=>{setRecap(undefined);setCloud(undefined);notify('Saving stopped. Saved chat remains available.')}}>Stop saving</button>
+        {!keep&&<button disabled={pending||busy} onClick={stopSaving}>Stop saving</button>}
         <button disabled={pending||busy||!!review||!!response?.draft||!cloud.revision} onClick={erase}>Erase saved chat</button>
       </>}
     </section>}
@@ -654,7 +707,7 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
       <button onClick={dismiss}>Cancel</button>
     </fieldset>}
     </div>
-    {!dump && (cloudNotice||cloud) && <small className="chatNotice" aria-live="polite">{cloudNotice||'Saving across devices · '+workspace.name}</small>}
+    {!dump && (cloudNotice||cloud) && <small className="chatNotice" aria-live="polite">{cloudNotice||(keep?'History on · ':'Saving across devices · ')+workspace.name}</small>}
     <div hidden={dump} className="composer"  onMouseDown={e=>{
       if(document.activeElement===editor.current && (e.target as Element).closest('label,button')) e.preventDefault();
     }}>

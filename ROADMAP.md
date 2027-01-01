@@ -1,4 +1,18 @@
-# Life OS V5 · Gai candidate
+# Life OS V5 · Companion roadmap
+
+1. **Continuity.** Talk → Memory → Keep my chat history on. Default off. Verify owner and workspace isolation, explicit per-browser opt-in, reload, conflict handling, opt-out, erase and no automatic model context. Keep selected memory separate.
+2. **Awareness.** Verify freshness and calendar coverage before suggesting priorities. Unknown time stays unknown.
+3. **Intelligence.** Check mixed spoken plans against fictional benchmarks. Require review for every change.
+4. **Proactivity.** Test deduplication, quiet hours, cancellation and explicit consent before recurring reminders or habit nudges.
+5. **Connected tools.** Require separate approval of each provider, scope, data flow and cost.
+
+### History boundaries
+
+Only future eligible exchanges save. The server retains at most 20 per owner and workspace, with 200 characters per question and 8,192 per answer. No backfill. Session-only listening, follow-ups and private memory flows remain separate. AI context uses its own live-session controls. Reload saved chat to see another device’s updates. Revision conflicts pause saving without replay.
+
+The setting survives ordinary sign-out for the same account on this browser. Sign out and clear device removes local preferences. Switching off stops saving here. Erase clears server text for the workspace and switches off on this browser. Other devices have independent switches and may still show their current screen. Separate device history and saved memory have separate deletion controls.
+
+## Historical release notes
 
 ## Brain dump review candidate
 
