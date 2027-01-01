@@ -129,7 +129,7 @@ export function Memory({ request,name,close,workspace, remote, selected, select,
       </div>
       <p aria-live="polite">{status}</p>
     </details>
-    {!remote && period && <p><label><input type="checkbox" checked={local===period}
+    {period && <p><label><input type="checkbox" checked={local===period}
       onChange={e=>choose(e.target.checked?period:undefined)}/> Use my {period} preference for this local plan</label></p>}
     {remote && ready && saved?.note && draft === saved.note &&
       <p><label><input type="checkbox" disabled={pending} checked={selected?.revision === saved.revision}

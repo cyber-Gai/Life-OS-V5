@@ -67,3 +67,42 @@
 .chatRoom.typing .thread{flex:1 1 0}
 .chatRoom.typing header.gaiIntro{flex:none;padding-block:0}
 .chatRoom.typing .composer form{margin-top:0}
+
+/* Only the conversation scrolls under the keyboard. */
+html:has(.chatRoom.typing),body:has(.chatRoom.typing){overflow:hidden;overscroll-behavior:none}
+.shell:has(.chatRoom.typing) .dock{visibility:hidden;pointer-events:none}
+.gai.chatRoom.typing{z-index:50;bottom:auto;margin:0 auto;max-width:none;min-height:0;padding:4px 8px 6px}
+.chatRoom .thread{overflow-anchor:none;scroll-padding-block:8px;-webkit-overflow-scrolling:touch}
+.chatRoom .welcome{text-align:left;margin:clamp(10px,5vh,52px) auto 12px;max-width:440px}
+.chatRoom .hello{display:flex;gap:14px;align-items:center;padding:18px 14px;background:#103f3d url('./ridge.svg') right bottom/auto 46% no-repeat;color:#fffdf3;border-radius:20px 20px 20px 4px}
+.chatRoom .hello .owl{width:58px;flex:none;padding:6px;background:#ffda91;border-radius:50%}
+.chatRoom .hello strong{color:#ffda91;font-size:14px}
+.chatRoom .hello p{font:500 clamp(19px,4vw,24px)/1.2 Fraunces,serif;margin:3px 0 18px;max-width:19ch}
+.chatRoom .welcome .prompts{justify-content:flex-start}
+.chatRoom .prompts button{border:1px solid var(--rule);border-radius:20px;min-height:40px}
+.chatRoom .thread :is(.mine,.theirs){margin-block:10px;padding:11px 14px;line-height:1.5;max-width:88%;box-sizing:border-box;overflow-wrap:anywhere}
+.chatRoom .thread .theirs{margin-right:auto;border-bottom-left-radius:4px}
+.chatRoom .thread .mine{margin-left:auto;background:#09655b;color:white}
+[data-theme=dark] .chatRoom .thread .mine{background:#96e4ca;color:#072f29}
+.chatRoom .latest:empty{display:none}
+.chatRoom .latest:has(form,button){max-width:100%}
+.chatRoom .latest button{min-height:40px;margin:5px 3px 0 0}
+.chatRoom .latest input,.chatRoom .latest select{max-width:100%;min-width:0;box-sizing:border-box}
+.chatRoom .composer{flex:none;max-height:none;padding:6px 10px;overflow:visible}
+.chatRoom .modeLine{display:flex;align-items:center;gap:8px;justify-content:space-between;min-height:40px}
+.chatRoom .modeLine small{flex:1;color:var(--muted);font-size:12px}
+.chatRoom .modeLine button{font-size:14px;min-height:44px;padding:5px 10px;touch-action:manipulation}
+.chatRoom .composer .modeLine button[aria-checked=false],.chatRoom .composer .modeLine button[aria-pressed=false]{color:var(--ink);background:transparent;border:1px solid var(--rule)}
+.chatRoom .composer form{margin-top:3px}
+.chatRoom .composer form input{height:46px;font-size:16px}
+.chatRoom .composer form button{padding-inline:12px}
+.chatRoom .chatNotice{line-height:1.2;padding-block:3px}
+.chatRoom.typing .welcome .prompts,.chatRoom.typing .welcome .resume{display:none}
+.chatRoom.typing .welcome{margin:3px auto}
+.chatRoom.typing .hello{padding:8px 12px;background-image:none}
+.chatRoom.typing .hello p{margin-bottom:0;font-size:17px}
+.chatRoom.typing .hello .owl{width:40px;display:block}
+.chatRoom.typing .composer{padding:0 8px 4px}
+.chatRoom.typing .thread{padding-bottom:4px}
+.chatRoom.typing .gaiIntro{min-height:44px}
+@media(max-width:360px){.chatRoom .modeLine{gap:4px}.chatRoom .modeLine button{padding-inline:6px}}

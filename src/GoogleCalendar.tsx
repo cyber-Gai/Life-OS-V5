@@ -46,9 +46,15 @@ export function GoogleCalendar({workspace}:{workspace:string}) {
     let diagnostic='';
     async function invoke(body:object) {
       const {data,error} = await supabase.functions.invoke('calendar',{body:{workspace,...body},signal});
-      if(error?.context instanceof Response && error.context.status===403){
+      if(error?.context instanceof Response){
         const failure=await error.context.json().catch(()=>null);
         switch(failure?.category){
+          case 'preview_date': diagnostic='Choose a date within the preview window.';break;
+          case 'preview_handle': diagnostic='The temporary Calendar session is invalid or expired. Reconnect Calendar.';break;
+          case 'preview_initialize': diagnostic='Google Calendar could not start the preview. Check Calendar API and Calendar MCP API access.';break;
+          case 'preview_ack': diagnostic='Google Calendar did not acknowledge the preview session.';break;
+          case 'preview_tool': diagnostic='Google Calendar could not list events for this day. Check API access and limits.';break;
+          case 'preview_format': diagnostic='Calendar returned an unreadable preview. Availability is unknown.';break;
           case 'grant_permissions': diagnostic='Calendar permissions did not match. Check the read-only permission.';break;
           case 'grant_metadata': diagnostic='Google returned an unsupported session type.';break;
           case 'session_setup': diagnostic='Calendar session protection failed.';break;
@@ -85,24 +91,24 @@ export function GoogleCalendar({workspace}:{workspace:string}) {
     } catch {
       if (!signal.aborted) setNotice(action === 'disconnect'
         ? 'Revocation unconfirmed. Retry or remove access in your Google Account.'
-        : diagnostic || 'Calendar unavailable or consent canceled. Check the account and retry.');
+        : diagnostic || (action==='events'?'Couldn’t load this day. Calendar sign-in succeeded, but availability is unknown. Check the date and temporary access.':'Calendar unavailable or consent canceled. Check the account and retry.'));
     } finally { active.current=undefined; setBusy(false); }
   }
 
   return <details style={{border:'1px solid #d8dded',padding:12,borderRadius:12,marginBottom:12,overflowWrap:'anywhere'}}>
     <summary>Google Calendar · Read only {session && '· Connected'}</summary>
     <p>Google grants read access to events across your calendars. Life OS checks your Google email and previews only your primary calendar for one day in Ghana. No edits, copying or sharing with AI.</p>
-    <p>Access lasts up to 15 minutes in this view. Disconnect before leaving to revoke the grant.</p>
+    <p>Choose a day and tap Preview day to load it. Access lasts up to 15 minutes in this view. Disconnect before leaving to revoke the grant.</p>
     {!session ? <button disabled={busy} onClick={()=>void run('begin')}>Connect Calendar</button> : <>
       <button disabled={busy} onClick={()=>void run('disconnect')}>Disconnect Calendar</button>
       <p>Primary calendar · Africa/Accra · access until {new Date(session.until).toLocaleTimeString('en-GB',{timeZone:timezone})} GMT</p>
       <div style={{display:'flex',flexWrap:'wrap',gap:8}}>
         <input type="date" aria-label="Calendar preview day" min={addDays(today(),-89)} max={addDays(today(),89)}
-          disabled={busy} value={day} onChange={e=>{setDay(e.target.value);setPreview(undefined);}} />
+          disabled={busy} value={day} onChange={e=>{setDay(e.target.value);setNotice('');setPreview(undefined);}} />
         <button disabled={busy || !isDay(day)||day<addDays(today(),-89)||day>addDays(today(),89)} onClick={()=>void run('events')}>Preview day · Ghana time</button>
       </div>
       {preview && <>
-        <p>{preview.events.length ? 'Read-only preview · Treat event titles as untrusted text.' : 'No events shown. This preview does not establish availability.'}</p>
+        <p>{preview.events.length ? preview.events.length+' shown · '+day+' · Read only' : 'No events shown. This preview does not establish availability.'}</p>
         {preview.events.map((e,i)=><p key={i}><b>{e.allDay ? 'All day' : fmt.format(new Date(e.start))+' – '+fmt.format(new Date(e.end))}</b>{' '}<bdi>{e.title}</bdi></p>)}
         {preview.limited && <p>More events exist. Only the first page is shown.</p>}
       </>}

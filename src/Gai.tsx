@@ -1,9 +1,11 @@
+import {useTalkViewport} from './useTalkViewport';
+import {enabled,privateTopic} from './lib/talkMode';
 import {reminder,pendingReminders,marker,type Reminder} from './lib/reminder';
 import {AiReview,type SelectedNote} from './AiReview';
 import {memoryRequest,type Request} from './lib/memoryTalk';
 import {listen,type Cue} from './lib/listen';
 import {stepRequest,steps,namedTask,type Source} from './lib/steps';
-type Answer=Reply & {reminder?:Reminder;source?:Source;cue?:Cue;chat?:boolean};
+type Answer=Reply & {ai?:boolean;reminder?:Reminder;source?:Source;cue?:Cue;chat?:boolean};
 import {Recap} from './Recap';
 import {Across} from './Across';
 import {snapshots,recent,followUp,type AcrossProps} from './lib/across';
@@ -30,9 +32,11 @@ import { supabase } from './lib/supabase';
 const memoryEnabled=(import.meta.env.VITE_GAI_MEMORY === 'true' || (import.meta.env.PROD && import.meta.env.VITE_GAI_MEMORY === undefined));
 const available = import.meta.env.VITE_GAI_ENABLED === 'true';
 type Turn = { question: string; answer: string };
+// Only text survives in-app navigation. The account-scoped key dies on sign-out.
+const sessionText=new WeakMap<KV,Map<string,Turn[]>>();
 
-export function Gai({ createReminder,createStep,owned,visit,today,complete,openTasks,initialDump, workspace, data, create, kv, children }: AcrossProps & {
-  createReminder:(r:Reminder)=>Promise<void>;
+export function Gai({ uid,createReminder,createStep,owned,visit,today,complete,openTasks,initialDump, workspace, data, create, kv, children }: AcrossProps & {
+  uid:string;createReminder:(r:Reminder)=>Promise<void>;
   createStep:(source:Source,payload:Record<string,unknown>)=>Promise<void>;
   today:()=>void; complete?: (row:Task)=>Promise<void>; openTasks:()=>void;
   initialDump:boolean; children?:React.ReactNode;
@@ -55,7 +59,25 @@ export function Gai({ createReminder,createStep,owned,visit,today,complete,openT
   const [memory, selectMemory] = useState<SelectedNote>();
   const [preview,previewAI]=useState(false);
   const [sol,setSol]=useState(false);
-  const [remote, setRemote] = useState(false);
+  const modeKey='gai:paid:v1:'+uid+':'+workspace.id;
+  const [opted,setOpted]=useState(()=>enabled(modeKey));
+  const remote=!!complete&&available&&opted;
+  const [modeError,setModeError]=useState('');
+  function toggleMode(){
+    if(!complete)return;
+    if(!remote&&!confirm('Enable AI mode in '+workspace.name+' on this device? Each broader message you send goes to OpenAI and may cost money. Local commands and check-ins stay free. No background requests. $3 monthly app cap. Turn off anytime.'))return;
+    setSol(false);selectMemory(undefined);previewAI(false);
+    try{
+      if(remote)localStorage.removeItem(modeKey);else localStorage.setItem(modeKey,'on');
+      setModeError('');setOpted(enabled(modeKey));
+    }catch{setOpted(false);setModeError('AI paused. Device preference unavailable.')}
+    editor.current?.focus({preventScroll:true});
+  }
+  useEffect(()=>{
+    const sync=()=>{if(!enabled(modeKey)){setOpted(false);previewAI(false);selectMemory(undefined);setSol(false)}};
+    window.addEventListener('storage',sync);window.addEventListener('pageshow',sync);
+    return ()=>{window.removeEventListener('storage',sync);window.removeEventListener('pageshow',sync)};
+  },[modeKey]);
   const [pending, setPending] = useState(false);
   const active = useRef<AbortController>();
 
@@ -74,7 +96,7 @@ export function Gai({ createReminder,createStep,owned,visit,today,complete,openT
   const localCommand=/^(summary|show my tasks|what(['’]s| is) open[?]?|(?:please +)?(?:add|create) +(?:a +)?(task|goal)\b.*)$/i.test(input.trim());
   const chat=!review&&!intent&&!localCommand&&(!follow||follow==='clarify')?listen(input,response?.cue):undefined;
   const privateRequest=!!noteIntent||!!chat&&!chat.cue;
-  const paid=remote && !privateRequest && !follow && !localCommand && !intent && !why && !review;
+  const paid=remote && !!input.trim() && !response?.draft && !chat && !privateTopic(input) && !privateRequest && !follow && !localCommand && !intent && !why && !review;
   function dismiss(){
     lastAction.current='Review canceled. Nothing queued.';
     show(undefined);pick([]);setResponse({text:lastAction.current});
@@ -105,7 +127,7 @@ export function Gai({ createReminder,createStep,owned,visit,today,complete,openT
 
   async function resume(){
     if(!canSync||busy||pending||review||response?.draft)return;
-    if(question && !confirm('Replace this screen with saved chat? Unsynced exchanges will leave this view.'))return;
+    if((question||turns.length) && !confirm('Replace this screen with saved chat? Unsynced exchanges will leave this view.'))return;
     setBusy(true);
     try{
       const {data:row,error}=await supabase.from('gai_conversation').select('revision,turns')
@@ -117,7 +139,7 @@ export function Gai({ createReminder,createStep,owned,visit,today,complete,openT
       const last=prior.at(-1);
       setQuestion(last?.question??'');
       setResponse(last?{text:last.answer}:undefined);
-      setRemote(false);setSol(false);selectMemory(undefined);
+      setSol(false);selectMemory(undefined);
       setCloud({revision:row?.revision??null});
       notify('');
       if(tools.current)tools.current.open=false;
@@ -145,7 +167,12 @@ export function Gai({ createReminder,createStep,owned,visit,today,complete,openT
 
   async function ask(approved=false) {
     if(active.current)return;
-    if(paid&&!approved){previewAI(true);return}
+    if(paid&&(!navigator.onLine||!enabled(modeKey))){
+      if(!enabled(modeKey))setOpted(false);
+      setModeError('Check your connection and AI mode. Nothing sent.');return;
+    }
+    setModeError('');
+    if(paid&&(memory||sol)&&!approved){previewAI(true);return}
     if(approved&&(!paid||!navigator.onLine))return;
     if (!input.trim() || busy || pending || response?.draft) return;
     const controller = new AbortController();
@@ -276,6 +303,7 @@ export function Gai({ createReminder,createStep,owned,visit,today,complete,openT
           result={text:scope+'\nSelect the tasks you finished. This local snapshot may be out of date.'};
         }
       }else if (paid && available) {
+        setInput('');
         const { data: answer, error } = await supabase.functions.invoke('gai', {
           body: { workspace: workspace.id, message: input, rid: crypto.randomUUID(), ...(sol?{sol:true}:{}), ...(memory ? {memory:memory.revision} : {}) },
           signal: controller.signal,
@@ -288,9 +316,10 @@ export function Gai({ createReminder,createStep,owned,visit,today,complete,openT
         const draft = answer.draft;
         if (draft && (!['tasks','goals'].includes(draft.entity) || typeof draft.title !== 'string'
             || !draft.title.trim() || draft.title.length > 160)) throw Error();
-        result = { text: answer.text, draft };
-       } else if(localCommand) result=reply(input,data,workspace.id);
-      else result={chat:true,text:available?'I’m not sure what you mean yet. What would you like help with? For a broader question, use AI once with just the details you want to share.':'I’m not sure what you mean yet. Are you looking for a listening ear or help with a task?'};
+        result = { text: answer.text, draft,ai:true };
+       } else if(remote&&privateTopic(input)&&!localCommand)result={chat:true,text:'I kept that on this device. Try “Plan my day” for local priorities, or open the relevant workspace to check details.'};
+      else if(localCommand) result=reply(input,data,workspace.id);
+      else result={chat:true,text:available?'I’m not sure what you mean yet. What would you like help with? For a broader question, turn on AI mode with just the details you want to share.':'I’m not sure what you mean yet. Are you looking for a listening ear or help with a task?'};
       if (controller.signal.aborted) return;
       setResponse(result);
       if(cloud && canSync && !result.chat && !follow && !why){
@@ -305,7 +334,7 @@ export function Gai({ createReminder,createStep,owned,visit,today,complete,openT
       if (active.current === controller) {
         active.current = undefined;
         setPending(false);
-        setSol(false); setRemote(false);
+        setSol(false);
         selectMemory(undefined);
       }
     }
@@ -355,46 +384,28 @@ export function Gai({ createReminder,createStep,owned,visit,today,complete,openT
 
 
   const [dump,mode]=useState(initialDump);
-  const [turns,setTurns]=useState<Turn[]>([]);
+  const [turns,setTurns]=useState<Turn[]>(()=>sessionText.get(kv)?.get(key)??[]);
+  useEffect(()=>{
+    const cache=sessionText.get(kv)??new Map<string,Turn[]>();
+    const visible=question&&response?[...turns,{question,answer:response.draft?'Preview closed. No action restored.':response.text}]:turns;
+    cache.set(key,visible.slice(-20));sessionText.set(kv,cache);
+  },[kv,key,turns,question,response]);
   const stream=useRef<HTMLDivElement>(null);
   const room=useRef<HTMLElement>(null);
-  useEffect(()=>{
-    const view=window.visualViewport;
-    const resize=()=>{
-      const el=room.current;
-      if(!el)return;
-      const height=view?.height??innerHeight;
-      const keyboard=!!view && view.scale===1 && innerHeight-height>100 && !dump && innerWidth<=920;
-      el.classList.toggle('typing',keyboard);
-      if(keyboard){
-        el.style.top=view.offsetTop+'px';
-        el.style.height=height+'px';
-        return;
-      }
-      el.style.removeProperty('top');
-      const dock=document.querySelector('.dock');
-      const bottom=height-(dock&&!keyboard?Math.max(122,parseFloat(getComputedStyle(dock).bottom)+108):12);
-      el.style.height=Math.max(226,bottom-el.getBoundingClientRect().top-window.scrollY)+'px';
-    };
-    resize();
-    view?.addEventListener('resize',resize);
-    view?.addEventListener('scroll',resize);
-    window.addEventListener('resize',resize);
-    return ()=>{view?.removeEventListener('scroll',resize);view?.removeEventListener('resize',resize);window.removeEventListener('resize',resize)};
-  },[dump]);
+  useTalkViewport(room,stream,dump);
   useEffect(()=>{
     if(!dump && stream.current) stream.current.scrollTop=tools.current?.open && (!question||request)?0:stream.current.scrollHeight;
   },[question,response,dump,recap]);
   return <section ref={room} className="gai chatRoom">
     {preview&&paid&&<AiReview message={input} sol={sol} memory={memory} saving={!!cloud||remember}
-      cancel={()=>{previewAI(false);setRemote(false);setSol(false);selectMemory(undefined)}}
+      cancel={()=>{previewAI(false);setSol(false);selectMemory(undefined)}}
       edit={()=>{previewAI(false);editor.current?.focus()}}
       send={()=>{previewAI(false);void ask(true)}}/>}
     <header className="gaiIntro"><Owl/><h1>Gai</h1>
       <button disabled={busy||pending||!!review||!!response?.draft} onClick={today}>Today</button>
       <button title="Ask Gai" aria-pressed={!dump} onClick={()=>{requestNote(undefined);mode(false);if(tools.current)tools.current.open=false}}>Talk</button>
       <button onClick={()=>{mode(false);if(tools.current)tools.current.open=true;requestAnimationFrame(()=>{if(stream.current)stream.current.scrollTop=0})}}>Memory</button>
-      <button title="Brain dump" aria-pressed={dump} disabled={!!review||pending||busy||!!response?.draft} onClick={()=>{requestNote(undefined);mode(true);setRemote(false);setSol(false);selectMemory(undefined)}}>Actions</button>
+      <button title="Brain dump" aria-pressed={dump} disabled={!!review||pending||busy||!!response?.draft} onClick={()=>{requestNote(undefined);mode(true);setSol(false);selectMemory(undefined)}}>Actions</button>
     </header>
     <div className="thread" hidden={!dump}>{children}</div>
     <div className="thread" aria-label="Conversation" role="region" tabIndex={0} hidden={dump} ref={stream}>
@@ -419,7 +430,7 @@ export function Gai({ createReminder,createStep,owned,visit,today,complete,openT
       <summary>Request history ({history.length})</summary>
       {complete&&history.length>0&&<button disabled={busy||pending||!!review||!!response?.draft} onClick={()=>{
         if(tools.current)tools.current.open=false;
-        focus.current=undefined;display(false);setRecap('device');setRemote(false);setSol(false);selectMemory(undefined);
+        focus.current=undefined;display(false);setRecap('device');setSol(false);selectMemory(undefined);
       }}>Recap device history</button>}
       <button disabled={!ready || pending || busy || !history.length} onClick={() => { setResponse(undefined); setQuestion(""); setTurns([]);focus.current=undefined;lastAction.current='';display(false);setRecap(undefined); void store([]); }}>Clear history</button>
       {[...history].reverse().map((turn, i) => <p key={i}><b>{turn.question}</b><br/>{turn.answer}<br/>
@@ -429,14 +440,12 @@ export function Gai({ createReminder,createStep,owned,visit,today,complete,openT
     </details>
 
       </details>
-      {!question && !turns.length && <div className="welcome"><Owl/><h2>What’s on your mind?</h2>
-        <p>Tell me how your day’s going, or we can pick one thing to tackle together.</p>
-    {!remote && !response?.draft && <div className="prompts">
-      {["What's next?",'Summary','All workspaces','Add task','Create goal'].map(label=><button key={label} disabled={pending || busy}
-        onClick={()=>{setInput(label+(label.endsWith('?')||label==='Summary'||label==='All workspaces'?'':' ')); editor.current?.focus()}}>
-        {label}</button>)}
-    </div>}
-
+      {!question && !turns.length && <div className="welcome">
+        <div className="hello"><Owl/><div><strong>Gai</strong><p>Hey, I’m here. How’s your day going?</p></div></div>
+        {!input&&<div className="prompts">
+          {['Just listen','Plan my day','Help me get started'].map(label=><button key={label} disabled={pending||busy}
+            onClick={()=>{setInput(label);editor.current?.focus({preventScroll:true})}}>{label}</button>)}
+        </div>}
         {canSync && !cloud && <button className="resume" disabled={busy||pending} onClick={()=>{
           if(tools.current)tools.current.open=true;
           room.current?.querySelector('.syncChat')?.scrollIntoView({block:'center'});
@@ -444,12 +453,12 @@ export function Gai({ createReminder,createStep,owned,visit,today,complete,openT
       </div>}
       {turns.map((t,i)=><div key={i}><p className="mine">{t.question}</p><p className="theirs">{t.answer}</p></div>)}
       {question && <p className="mine">{question}</p>}
-      {pending && paid && <small>Waiting for AI…</small>}
-    <div role="status" style={{ whiteSpace: 'pre-wrap', background: '#e1efe6', borderRadius: 10, marginTop: 12 }}>
-      {response && <div style={{ padding: 14 }}>{response.draft?.entity === 'tasks' ? 'Review task' : response.text}
+      {pending && !response && <small>Thinking…</small>}
+    <div role="status" className="theirs latest">
+      {response && <div>{response.draft?.entity === 'tasks' ? 'Review task' : response.text}
         {response.source&&!response.draft&&complete&&<div style={{display:'grid',gap:6}}>
           {steps(response.source.task.title).map(title=><button key={title} disabled={busy||pending||!!input} onClick={()=>{
-            setRemote(false);setSol(false);selectMemory(undefined);
+            setSol(false);selectMemory(undefined);
             setResponse({...response,draft:{entity:'tasks',title}});
           }}>{title}</button>)}
           <button onClick={dismiss}>Dismiss steps</button>
@@ -478,16 +487,16 @@ export function Gai({ createReminder,createStep,owned,visit,today,complete,openT
               </form>}{' '}
           <button disabled={busy} onClick={dismiss}>Cancel</button>
         </>}
-        {!response.chat && !response.draft && !review && !recap && (['focus','when','day','week'].includes(followUp(question)??'')?
+        {!response.chat && !response.draft && !review && !recap && !paid && !response.ai && (['focus','when','day','week'].includes(followUp(question)??'')?
           <button onClick={today}>Check Today</button>:<button onClick={openTasks}>Open tasks</button>)}
-        {!response.draft&&!review&&focus.current&&<button disabled={busy||pending||!!input||remote} onClick={()=>{setInput('Break this down');editor.current?.focus()}}>Break this down</button>}
+        {!response.draft&&!review&&focus.current&&<button disabled={busy||pending||!!input} onClick={()=>{setInput('Break this down');editor.current?.focus()}}>Break this down</button>}
         {!response.draft&&!review&&focus.current&&<button disabled={busy||pending} onClick={()=>{
           focus.current=undefined;setResponse({text:'Suggestion cleared. Your task is unchanged.'});
         }}>Clear suggestion</button>}
         {local&&!response.chat&&!review&&!response.draft&&<button onClick={()=>choose(undefined)}>Stop using {local} preference</button>}
       </div>}
     </div>
-      {cloud&&question&&!recap&&!review&&!response?.draft&&<button className="resume" disabled={busy||pending||!!input||remote}
+      {cloud&&question&&!recap&&!review&&!response?.draft&&<button className="resume" disabled={busy||pending||!!input}
         onClick={()=>{setInput('Where did we leave off?');editor.current?.focus()}}>Pick up where we left off</button>}
     {recap&&complete&&!dump&&<Recap questions={(recap==='device'?history:turns).map(t=>t.question)}
       data={data} ws={workspace.id} kv={kv} open={visit} close={()=>setRecap(undefined)}/>}
@@ -506,24 +515,24 @@ export function Gai({ createReminder,createStep,owned,visit,today,complete,openT
     <div hidden={dump} className="composer"  onMouseDown={e=>{
       if(document.activeElement===editor.current && (e.target as Element).closest('label,button')) e.preventDefault();
     }}>
-      {(chat||noteIntent)&&!paid&&<small>Local conversation · Not saved</small>}
-      {available && !chat && !noteIntent && (follow || localCommand || intent || why || review) && <small>Local review · No AI charge{follow||why?' · Not saved':''}</small>}
-      {paid && <small>Paid · $3 monthly cap · Sends only this message{memory?' and selected note':''}</small>}
-    {available && <label><input type="checkbox" disabled={privateRequest || !!follow || localCommand || !!intent || why || !!review || pending || busy || !!response?.draft}
-      checked={paid} onChange={e => { setSol(false); choose(undefined); selectMemory(undefined); setRemote(e.target.checked); }} /> Use AI once · paid</label>}
-    {available&&paid&&<p><label><input type="checkbox" disabled={pending} checked={sol} onChange={e=>setSol(e.target.checked)}/> Use GPT-6.2 Sol once instead of GPT-6 Luna</label></p>}
+      <div className="modeLine">
+        {available&&complete&&<button type="button" role="switch" aria-label="AI mode" aria-checked={remote}
+          onClick={toggleMode} disabled={pending||busy}>{remote?'AI on':'AI off'}</button>}
+        <small>{modeError||(remote?(paid?'Paid · $3/mo cap':'Local · Free'):'Local · Free')}</small>
+        {remote&&<button type="button" disabled={pending||busy} onClick={()=>setSol(!sol)} aria-label="Sol for next AI request" aria-pressed={sol}>{sol?'Sol once':'Luna'}</button>}
+      </div>
     <form style={{ display: 'flex', gap: 8 }} onSubmit={event => {
       event.preventDefault();
       void ask();
     }}>
-      <input ref={editor} aria-label="Message Gai" placeholder="Message Gai…" maxLength={200} disabled={pending || busy || !!response?.draft}
+      <input ref={editor} aria-label="Message Gai" placeholder="Message Gai…" maxLength={200} readOnly={pending || busy || !!response?.draft}
         style={{ flex: 1, minWidth: 0, padding: 10 }} value={input} onChange={e => setInput(e.target.value)} />
-      <button disabled={pending || busy || !input.trim() || !!response?.draft}>{paid ? 'Review AI request' : 'Ask'}</button>
+      <button disabled={pending || busy || !input.trim() || !!response?.draft}>{paid ? memory||sol?'Review AI':'Send to AI' : 'Ask'}</button>
       {pending && <button type="button" onClick={() => {
         active.current?.abort();
         active.current = undefined;
         setPending(false);
-        setSol(false); setRemote(false);
+        setSol(false);
         selectMemory(undefined);
         setResponse({ text: 'Canceled. A request already sent may count toward the limit.' });
       }}>Stop</button>}

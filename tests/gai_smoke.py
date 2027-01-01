@@ -40,6 +40,7 @@ with sync_playwright() as pw:
                 return route.fulfill(json=dict(handle='calendar-only',until=page.evaluate('Date.now()+600000')))
             assert item['handle']=='calendar-only'
             if item['action'] == 'events':
+                if calendar.count('events')==1:return route.fulfill(status=400,json={'private':'private-fixture'})
                 assert set(item)=={'action','workspace','handle','day'} and item['workspace']=='one' and item['day']==preview_day
                 return route.fulfill(json=dict(events=[
                     dict(title='<img> Day off',start=preview_day,end='2027-01-05',allDay=True),
@@ -140,7 +141,7 @@ with sync_playwright() as pw:
         if os.getenv('CHAT_VIEW'): page.screenshot(path='../view'+str(width)+'.png')
     if os.getenv('TEST_AI'):
         message=page.get_by_label('Message Gai')
-        toggle=page.get_by_label('Use AI once')
+        toggle=page.get_by_role('switch',name='AI mode')
         for width in (320,390):
             page.set_viewport_size(dict(width=width,height=760))
             message.fill('Keep my draft')
@@ -151,8 +152,9 @@ with sync_playwright() as pw:
             }''')
             expect(page.locator('.chatRoom.typing')).to_be_visible()
             for checked in (True,False):
+                if checked:page.once('dialog',lambda d:d.accept())
                 toggle.tap()
-                assert toggle.is_checked()==checked
+                expect(toggle).to_have_attribute("aria-checked",str(checked).lower())
                 expect(message).to_have_value('Keep my draft')
                 expect(message).to_be_focused()
                 for item in (toggle,message):
@@ -178,23 +180,23 @@ with sync_playwright() as pw:
         ask('I feel tired after a fictional hike')
         ask('Any advice?')
         expect(page.get_by_text('Request history (0)')).to_be_visible()
-        page.get_by_label('Use AI', exact=False).check()
+        page.once('dialog',lambda d:d.accept())
+        toggle.click()
+        page.get_by_label('Sol for next AI request').click()
         page.get_by_label('Message Gai').fill('Draft only')
         page.set_viewport_size(dict(width=320,height=760))
         page.emulate_media(color_scheme='dark')
-        click('Review AI request')
+        click('Review AI')
         dialog=page.get_by_role('dialog',name='Review this AI request')
         expect(dialog.locator('pre')).to_have_text('Draft only')
         assert not prompts
         assert dialog.evaluate('d=>d.scrollWidth<=d.clientWidth')
         dialog.get_by_text('Edit message').click()
-        click('Review AI request')
+        click('Review AI')
         dialog.get_by_text('Cancel',exact=True).click()
         expect(page.get_by_label('Message Gai')).to_have_value('Draft only')
-        expect(page.get_by_label('Use AI once')).not_to_be_checked()
-        page.get_by_label('Use AI once').check()
-        click('Review AI request')
-        dialog.get_by_text('Send to AI').evaluate('(b)=>{b.click();b.click()}')
+        expect(toggle).to_have_attribute('aria-checked','true')
+        page.get_by_role('button',name='Send to AI').evaluate('(b)=>{b.click();b.click()}')
         expect(page.get_by_role('status')).to_contain_text('Draft only')
         assert len(prompts) == 1 and prompts[0]['message'] == 'Draft only'
         assert set(prompts[0]) == {'message','rid','workspace'}
@@ -223,29 +225,30 @@ with sync_playwright() as pw:
         ask('What context are you using?')
         expect(page.get_by_role('status')).to_contain_text('No time preference selected')
         if os.getenv('TEST_AI'):
-            page.get_by_label('Use AI',exact=False).check()
+            expect(toggle).to_have_attribute('aria-checked','true')
             page.get_by_label('Share this saved note',exact=False).check()
             page.get_by_label('Message Gai').fill('Suggest')
             page.set_viewport_size(dict(width=1280,height=820))
-            click('Review AI request')
+            click('Review AI')
             expect(dialog.locator('pre')).to_have_text(['Suggest','Evenings'])
             click('Send to AI')
             click('Cancel')
             assert prompts[-1]['memory'] == '8' and 'Evenings' not in str(prompts)
-            page.get_by_label('Use AI once').check()
+            expect(toggle).to_have_attribute('aria-checked','true')
             page.get_by_label('Message Gai').fill('Budget fixture')
-            click('Review AI request')
-            expect(dialog.locator('pre')).to_have_text('Budget fixture')
+
             click('Send to AI')
             expect(page.get_by_role('status')).to_contain_text('spending limit')
             assert len(prompts)==3 and 'memory' not in prompts[-1]
             page.set_viewport_size(dict(width=320,height=760))
-            page.get_by_label('Use AI once').check()
+            expect(toggle).to_have_attribute('aria-checked','true')
             page.get_by_label('Message Gai').fill('How to prepare?')
-            page.get_by_role('button',name='Review AI request',exact=True).tap()
+            page.get_by_label('Sol for next AI request').tap()
+            page.get_by_role('button',name='Review AI',exact=True).tap()
             expect(dialog.locator('pre')).to_have_text('How to prepare?')
             dialog.get_by_text('Cancel',exact=True).click()
             assert len(prompts)==3
+            toggle.click()
             page.set_viewport_size(dict(width=375,height=812))
             click('Request history (1)')
             click('Forget')
@@ -424,6 +427,9 @@ with sync_playwright() as pw:
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
         assert calendar==['begin','finish','begin','finish']
         click('Preview day · Ghana time')
+        expect(page.get_by_text('Calendar sign-in succeeded',exact=False)).to_be_visible()
+        expect(page.get_by_text('private-fixture',exact=False)).to_have_count(0)
+        click('Preview day · Ghana time')
         expect(page.get_by_text('<img> Day off')).to_be_visible()
         expect(page.locator('p').filter(has_text='<img> Day off')).to_contain_text('All day')
         expect(page.locator('p').filter(has_text='Fixture meeting')).to_contain_text('08:00')
@@ -439,7 +445,7 @@ with sync_playwright() as pw:
         page.get_by_label('Workspace',exact=True).select_option('two')
         expect(page.get_by_text('Google Calendar · Read only')).to_have_count(0)
         page.get_by_label('Workspace',exact=True).select_option('one')
-        assert calendar==['begin','finish','begin','finish','events','disconnect'] and not mail
+        assert calendar==['begin','finish','begin','finish','events','events','disconnect'] and not mail
         assert count==(len(prompts),{json.dumps(w,sort_keys=True) for w in writes})
     if os.getenv('TEST_SEARCH'):
         click('Gai')

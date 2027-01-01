@@ -194,6 +194,7 @@ function Home({ session }: { session: Session }) {
       current.current = false;
       ++seq.current;
       await exclusive(() => kv.wipe());
+      try { for (const key of Object.keys(localStorage)) if(key.startsWith("gai:paid:v1:"+uid+":")) localStorage.removeItem(key); } catch { /* Device storage unavailable */ }
     }
     const { error } = await supabase.auth.signOut();
     if (error) {
@@ -309,7 +310,7 @@ function Home({ session }: { session: Session }) {
           setBatches(all=>({...all,[ws]:{...all[ws],items:(all[ws]?.items??[]).filter(i=>i.id!==id)}}));
         }} />}
       {tab === 'mail' && workspace && <Mail key={ws} workspace={ws} />}
-      {tab === 'gai' && workspace && loaded===ws && <Gai createReminder={r=>exclusive(async()=>{
+      {tab === 'gai' && workspace && loaded===ws && <Gai uid={uid} createReminder={r=>exclusive(async()=>{
         const [cache,queue]=await Promise.all([loadCache(kv,ws),outbox.list()]);
         if(!current.current||wsRef.current!==ws||!owned.some(w=>w.id===ws)||!recent(kv,ws,Date.now())||
           !canQueue(r,ws,localDay(),cache.tasks,queue))throw Error();
