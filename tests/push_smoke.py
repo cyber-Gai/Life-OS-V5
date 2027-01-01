@@ -11,6 +11,9 @@ def handle(r):
     if url.path.endswith('/ensure_default_workspaces'):
         return r.fulfill(json=[dict(id=k,name=k.title(),kind=k,owner_id='fixture') for k in ['personal','academic','professional']]+[dict(id='guest',name='Guest',owner_id='different')])
     if url.path.endswith('/functions/v1/push'):
+        if r.request.post_data_json['action']=='confirm':
+            writes.append(r.request.post_data_json)
+            return r.fulfill(json={})
         assert r.request.post_data_json=={'action':'ready'}
         return r.fulfill(json={'state':'processed'})
     if url.path.endswith('/functions/v1/gai'):
@@ -39,5 +42,24 @@ with sync_playwright() as pw:
     expect(page.get_by_role('button',name='Test once')).to_be_disabled()
     expect(page.get_by_role('button',name='Review reminder')).to_be_enabled()
     assert not writes
+    page.evaluate('''()=>{
+       const original=window.matchMedia.bind(window);
+       window.matchMedia=s=>s.includes('standalone')?{matches:true}:original(s);
+       Object.defineProperty(navigator,'serviceWorker',{value:{ready:Promise.resolve({pushManager:{getSubscription:async()=>({endpoint:'https://web.push.apple.com/'+'x'.repeat(60)})}})}});
+    }''')
+    click('Gai')
+    page.get_by_label('Message Gai').fill('Remind me to pack tomorrow at 8am')
+    click('Ask')
+    expect(page.get_by_label('Reminder label')).to_have_value('pack')
+    expect(page.locator('.latest input[type=datetime-local]')).to_have_value('2027-01-02T08:00')
+    page.once('dialog',lambda d:d.dismiss())
+    click('Confirm one reminder')
+    assert not writes
+    page.once('dialog',lambda d:d.accept())
+    click('Confirm one reminder')
+    expect(page.get_by_text('Queued once for',exact=False).first).to_be_visible()
+    assert len(writes)==1 and set(writes[0])=={'endpoint','action','when'} and not calls
+    click('Life')
+    expect(page.get_by_text('2027-01-02 08:00 · pack',exact=False).first).to_be_attached()
     browser.close()
     print('processed test disabled, reminders available')

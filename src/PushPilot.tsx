@@ -1,9 +1,16 @@
-import {useState,useRef} from 'react';
+import type {Timed} from './lib/timed';
+import {localDay} from './lib/planner';
+import type {KV} from './lib/kv';
+import {useEffect,useState,useRef} from 'react';
 import {supabase} from './lib/supabase';
 import {alarm,allowed} from '../supabase/functions/push/policy';
 
-export function PushPilot({uid}:{uid:string}){
- const [time,set]=useState(''),[message,say]=useState(''),[busy,lock]=useState(false);
+export function PushPilot({uid,kv,ws,name,draft,finish}:{uid:string;kv:KV;ws:string;name:string;draft?:Timed;finish?:(s:string)=>void}){
+ const prefix='push-label:'+ws+':';
+ const [labels,list]=useState<[string,string][]>([]);
+ const [title,edit]=useState(draft?.title??'');
+ useEffect(()=>{if(!draft)void kv.entries<string>(prefix).then(list).catch(()=>say('Local labels unavailable.'))},[prefix,kv,draft]);
+ const [time,set]=useState(draft?.when??''),[message,say]=useState(''),[busy,lock]=useState(false);
  const [ready,mark]=useState(false);
  const [used,usedTest]=useState(false);
  function existing(state:string,test:boolean){
@@ -29,8 +36,9 @@ export function PushPilot({uid}:{uid:string}){
    say('Open Life OS from the iPhone Home Screen on iOS 16.4 or later.');return;
   }
   if(action==='confirm'&&!alarm(when,Date.now()))return say('Choose a future Ghana time within 90 days.');
+  if(draft&&draft.day!==localDay())return say('The day changed. Cancel and ask again.');
   if(action!=='enable'&&!confirm(action==='disable'?'Turn off this device and cancel its pending reminders?':
-    when==='test'?'Queue one neutral test notification?':'Queue one check-in at '+when?.replace('T',' ')+' Ghana time?'))return;
+    when==='test'?'Queue one neutral test notification?':(draft?name+' · '+title.trim()+' — ':'')+'Queue one check-in at '+when?.replace('T',' ')+' Ghana time?'))return;
   running.current=true;lock(true);say('');
   try{
    if(action==='enable'&&await Notification.requestPermission()!=='granted')return say('Permission was not granted.');
@@ -41,12 +49,24 @@ export function PushPilot({uid}:{uid:string}){
    const {data,error}=await supabase.functions.invoke('push',{body:{action,endpoint:sub.endpoint,when}});
    if(error)throw Error();
    if(action==='confirm'&&existing(data?.state,when==='test'))return;
+   if(draft&&when){
+    try{await kv.set(prefix+when,title.trim())}
+    catch{return finish?.('Queued once. Local label unavailable. Do not retry.')}
+    return finish?.('Queued once for '+when.replace('T',' ')+' Ghana time. See Life for the local label.');
+   }
    if(when==='test')usedTest(true);
    if(action==='disable'){await sub.unsubscribe();usedTest(false)}
    say(action==='enable'?'Enabled on this iPhone.':action==='disable'?'Disabled.':'Queued once. Delivery may be delayed or missed.');
   }catch{say('Status unknown. Check availability before trying again.')}
   finally{running.current=false;lock(false)}
  }
+ if(draft)return <div style={{display:'grid',gap:8}}>
+  <small>{name} · {draft.source} · One time only. The original stays unchanged. Your label stays on this device in Life. The alert says “Time to check in.” Enable first in Life.</small>
+  <label>Reminder label<input style={{width:'100%'}} maxLength={160} value={title} onChange={e=>edit(e.target.value)} disabled={busy}/></label>
+  <label>Ghana time<input type="datetime-local" style={{width:'100%',minWidth:0}} value={time} onChange={e=>set(e.target.value)} disabled={busy}/></label>
+  <button disabled={busy||!time||!title.trim()} onClick={()=>run('confirm',time)}>Confirm one reminder</button>
+  <button disabled={busy} onClick={()=>finish?.('Cancelled. No new request sent.')}>Cancel reminder</button>
+  <small>{message}</small></div>;
  return <details><summary>iPhone reminders · pilot</summary>
   <p>One installed device. Apple receives a push signal. The lock screen shows “Time to check in.” Delivery depends on connectivity and Focus. Disable before sharing your device.</p>
    {!ready&&<button onClick={check}>Check availability</button>}
@@ -55,5 +75,7 @@ export function PushPilot({uid}:{uid:string}){
    <label>Ghana time<input type="datetime-local" value={time} onChange={e=>set(e.target.value)}/></label>
    <button onClick={()=>run('confirm',time)}>Review reminder</button>
    <button onClick={()=>run('disable')}>Disable and cancel pending</button></fieldset>
+  {!!labels.length&&<p>{name} · Local receipts only. Removing a label does not cancel delivery.</p>}
+  {labels.map(([key,label])=><p key={key}>{key.slice(prefix.length).replace('T',' ')} · {label} <button onClick={()=>void kv.del(key).then(()=>list(labels.filter(([k])=>k!==key))).catch(()=>say('Could not remove label.'))}>Remove label</button></p>)}
   <p role="status">{message}</p></details>
 }

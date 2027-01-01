@@ -1,3 +1,5 @@
+import {timed,type Timed} from './lib/timed';
+import {PushPilot} from './PushPilot';
 import {MixedReview,type Mixed} from './MixedReview';
 import {clauses,isMixed} from './lib/mixed';
 import {suggestedSpace} from './lib/ownerTalk';
@@ -12,7 +14,7 @@ import {AiReview,type SelectedNote} from './AiReview';
 import {memoryRequest,type Request} from './lib/memoryTalk';
 import {listen,type Cue} from './lib/listen';
 import {stepRequest,steps,namedTask,type Source} from './lib/steps';
-type Answer=Reply & {mixed?:Mixed;failure?:string;withNote?:boolean;ai?:boolean;reminder?:Reminder;source?:Source;cue?:Cue;chat?:boolean};
+type Answer=Reply & {alert?:Timed;mixed?:Mixed;failure?:string;withNote?:boolean;ai?:boolean;reminder?:Reminder;source?:Source;cue?:Cue;chat?:boolean};
 import {Recap} from './Recap';
 import {Across} from './Across';
 import {snapshots,recent,followUp,type AcrossProps} from './lib/across';
@@ -263,7 +265,10 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
       const valid=priorFocus&&fresh&&localDay()===priorFocus.day&&unchanged(priorFocus.task,data.tasks,workspace.id);
       if(!why&&follow!=='when'||!valid)focus.current=undefined;
       const requestReminder=reminder(input,localDay());
-      if(mixed){
+      const alert=import.meta.env.VITE_PUSH_PUBLIC&&timed(input,localDay(),workspace.id,data);
+      if(alert&&!review){
+        result={chat:true,...(!complete||!fresh?{text:'Reconnect in an owned workspace and refresh before setting a reminder.'}:typeof alert==='string'?{text:alert}:{text:'Review one iPhone reminder',alert})};
+      }else if(mixed){
         result={chat:true,text:'',mixed:{lines:clauses(input),base:localDay()}};
       }else if((weekly||convert)&&!review){
         const items=weekly?weekDraft(input,localDay()):previous&&previous.text===question?turnTasks(previous.text,previous.day):[];
@@ -282,7 +287,7 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
         else if(requestReminder==='list'){
           const items=open.slice(0,5).map(t=>(t.due!<day?'Overdue · ':t.due===day?'Today · ':'')+t.due+' · '+t.title.slice(marker.length));
           result={text:(fresh?'':'Cached list · may be out of date. ')+workspace.name+' · '+open.length+' open follow-ups. '+(items.length?'Here’s what’s coming up.':'Nothing marked Follow-up here.')+'\n'+items.join('\n')+(open.length>5?'\nSee Plan for the rest.':'')+'\nCheck Today on the due date. No background alerts.'};
-        }else if(requestReminder==='clarify')result={text:'Which day and what should I put on your list? Try “Remind me tomorrow to pack”. For a specific day use YYYY-MM-DD. One date only, without times, repeats or alerts.'};
+        }else if(requestReminder==='clarify')result={text:'Which day and what should I put on your list? Try “Remind me tomorrow to pack”. For a specific day use YYYY-MM-DD. For an iPhone alert include a time like 8am. No repeats.'};
         else if(!recent(kv,workspace.id,Date.now()))result={text:'I need a recent task list to check for duplicates. Reconnect and try again.'};
         else result={text:'Review follow-up',reminder:requestReminder,draft:{entity:'tasks',title:marker+requestReminder.title}};
       }else if(noteIntent){
@@ -577,6 +582,8 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
       {pending && !response && <small>Thinking…</small>}
     <div role="status" className="theirs latest">
       {response && <div>{response.draft?.entity === 'tasks' ? 'Review task' : response.text}
+        {response.alert&&response.alert.ws===workspace.id&&complete&&<PushPilot key={question+sentAt.current} uid={uid} kv={kv} ws={workspace.id} name={workspace.name} draft={response.alert}
+          finish={text=>setResponse({chat:true,text})}/>}
         {response.mixed&&<MixedReview source={response.mixed} uid={uid} ws={workspace.id} ai={remote}
           spaces={owned.filter(w=>permitted.includes(w.id))}
           close={()=>setResponse({chat:true,text:'Dismissed. No changes.'})}
