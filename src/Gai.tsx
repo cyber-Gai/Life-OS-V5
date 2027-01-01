@@ -567,7 +567,7 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
 
       </details>
       {!question && !threadTurns.length && <div className="welcome">
-        <div className="hello"><Owl/><div><strong>Gai</strong><p>Hey, I’m here. How’s your day going?</p></div></div>
+        <div className="hello"><Owl/><div><strong>Gai</strong>{complete&&!input?<Across compact greeting owned={owned} visit={visit} kv={kv} active={workspace.id} data={data}/>:<p>Hey, I’m here. How’s your day going?</p>}</div></div>
         {!input&&<div className="prompts">
           {['Just listen','Plan my day','Help me get started'].map(label=><button key={label} disabled={pending||busy}
             onClick={()=>{setInput(label);editor.current?.focus({preventScroll:true})}}>{label}</button>)}

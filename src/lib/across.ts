@@ -1,3 +1,4 @@
+import type {PriorityItem} from './checkin';
 import {stepRequest} from './steps';
 import type {Data,Workspace} from './types';
 import type {KV} from './kv';
@@ -16,9 +17,9 @@ export function recent(kv:KV,id:string,now:number){
   return at!==undefined&&at<=now&&now-at<900000;
 }
 
-export type AcrossProps={owned:Workspace[];visit:(id:string,plan:boolean)=>void};
+export type AcrossProps={owned:Workspace[];visit:(id:string,plan:boolean|'tasks')=>void};
 type Counts={due:number;late:number;goals:number;milestones:number;events:number|null};
-export type Snapshot={space:Workspace;age?:number;counts?:Counts;busy?:{start:number;end:number}[];nextDue?:string;highlights?:string[]};
+export type Snapshot={priorities?:PriorityItem[];windows?:{start:number;end:number}[];space:Workspace;age?:number;counts?:Counts;busy?:{start:number;end:number}[];nextDue?:string;highlights?:string[]};
 
 export function counts(d:Pick<Data,'tasks'|'goals'|'milestones'|'events'>,id:string,day:string):Counts {
   const open=d.tasks.filter(t=>t.workspace_id===id&&!t.done);
@@ -36,7 +37,7 @@ export function counts(d:Pick<Data,'tasks'|'goals'|'milestones'|'events'>,id:str
   };
 }
 
-export async function snapshots(kv:KV,owned:Workspace[],active:string,data:Data,day:string,now:number,through?:string,details=false){
+export async function snapshots(kv:KV,owned:Workspace[],active:string,data:Data,day:string,now:number,through?:string,details=false,brief=false){
   if(!owned.some(w=>w.id===active))return [];
   const excluded=await kv.get<string[]>('gai:context:excluded')??[];
   if(!Array.isArray(excluded)||excluded.includes(active))return [];
@@ -54,6 +55,16 @@ export async function snapshots(kv:KV,owned:Workspace[],active:string,data:Data,
       if(tasks&&goals&&milestones){
         const source=space.id===active?data:{tasks,goals,milestones,events:events!};
         row.counts=counts(source,space.id,day);
+        if(brief){
+          const here=(t:{workspace_id:string})=>t.workspace_id===space.id;
+          row.priorities=[
+            ...source.tasks.filter(t=>here(t)&&!t.done&&t.due).map(t=>({id:t.id,title:t.title,due:t.due!,rank:{High:0,Medium:2,Low:3}[t.priority]??2,goal:false})),
+            ...source.goals.filter(g=>here(g)&&g.status==='active'&&g.target_date).map(g=>({id:g.id,title:g.title,due:g.target_date!,rank:1,goal:true})),
+            ...source.milestones.filter(m=>here(m)&&!m.done&&m.due).map(m=>({id:m.id,title:m.title,due:m.due!,rank:1,goal:true}))
+          ];
+          if(row.counts.events!==null)row.windows=expandAll(source.events.filter(here),...dayBounds(day,planningZone))
+            .filter(e=>!e.allDay).map(({start,end})=>({start,end}));
+        }
         if(details){
           const inScope=(t:{workspace_id:string})=>t.workspace_id===space.id;
           const open=source.tasks.filter(t=>inScope(t)&&!t.done)

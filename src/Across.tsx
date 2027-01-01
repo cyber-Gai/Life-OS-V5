@@ -1,19 +1,24 @@
+import {checkIn} from './lib/checkin';
 import {useEffect,useState} from 'react';
 import type {KV} from './lib/kv';
 import type {Data} from './lib/types';
 import {snapshots,type AcrossProps,type Snapshot} from './lib/across';
 import {localDay} from './lib/planner';
 
-export function Across({owned,visit,kv,active,data,compact=false}:AcrossProps & {
-  kv:KV;active:string;data:Data;compact?:boolean
+// Session only. No briefing text or task titles enter chat history.
+const dismissed=new WeakMap<KV,Set<string>>();
+export function Across({owned,visit,kv,active,data,compact=false,greeting=false,jump,project}:AcrossProps & {
+  kv:KV;active:string;data:Data;compact?:boolean;greeting?:boolean;jump?:(id:string)=>void;project?:{id:string;label:string}
 }){
+  const [seen]=useState(()=>new Set(dismissed.get(kv)));
+  const [,refresh]=useState(0);
   const [state,set]=useState<Snapshot[]>();
   useEffect(()=>{
     let seq=0;
     function check(){
       const n=++seq;
       if(document.hidden){set(undefined);return}
-      snapshots(kv,owned,active,data,localDay(),Date.now(),undefined,!compact).then(rows=>{
+      snapshots(kv,owned,active,data,localDay(),Date.now(),undefined,!compact,compact).then(rows=>{
         if(n===seq)set(rows)
       }).catch(()=>{if(n===seq)set([])});
     }
@@ -22,13 +27,37 @@ export function Across({owned,visit,kv,active,data,compact=false}:AcrossProps & 
     document.addEventListener('visibilitychange',check);window.addEventListener('gai-spaces',check);
     return ()=>{seq++;window.removeEventListener('gai-spaces',check);clearInterval(id);document.removeEventListener('visibilitychange',check)};
   },[owned,kv,active,data]);
+  const brief=compact&&state?.length?checkIn(state,localDay(),Date.now()):undefined;
+  useEffect(()=>{
+    if(!greeting||!brief||(!brief.pick&&!brief.clash))return;
+    const keys=dismissed.get(kv)??new Set<string>();
+    keys.add('talk:'+brief.key);
+    dismissed.set(kv,keys);
+  },[kv,greeting,brief?.key]);
+  const hello=greeting?<p>Hey, I’m here. How’s your day going?</p>:null;
+  if(!state?.length&&compact)return hello;
   if(!state)return null;
-  const rows=state.filter(r=>!compact||r.space.id!==active);
-  if(!rows.length)return compact?null:<p>Context unavailable or excluded. Check Actions → Workspace context.</p>;
-  const first=rows[0], c=first.counts;
-  const due=c && c.due+c.late+c.goals+c.milestones;
-  return <details className="across" open={!compact}>
-    <summary>{compact&&due?first.space.name+' · '+due+' due or overdue in snapshot':'Across workspaces'}</summary>
+  if(brief){
+    const {pick,clash,coverage,due,key}=brief;
+    const hidden=(greeting&&seen.has('talk:'+key))||dismissed.get(kv)?.has(key);
+    if(hidden||(!pick&&!clash))return greeting?hello:<small>{hidden?'You’re caught up on this check-in.':coverage+' · Google not checked.'}</small>;
+    return <section style={{overflowWrap:'anywhere'}}>
+      <p>{pick&&<>I’d start with <b>{pick.title.slice(0,80)}{pick.title.length>80?'…':''}</b> · {pick.space.name}, {due}. </>}
+      {clash&&<>Plans overlap at {clash.time} in {clash.a.name}{clash.a.id!==clash.b.id?' and '+clash.b.name:''}. Check both before committing.</>}</p>
+      {pick&&pick.space.id===active&&project?.id===pick.id&&<small>{project.label}</small>}
+      <small>Ghana · {coverage}. Google not checked.</small>
+      <div>
+        {pick&&<button onClick={()=>pick.space.id===active&&!pick.goal&&jump&&pick.due<=localDay()?jump('priorities'):visit(pick.space.id,pick.goal?true:pick.due>localDay()?'tasks':false)}>
+          {pick.space.id!==active?'Open '+pick.space.name:pick.goal?'Review goals':pick.due>localDay()?'Review plan':'Review tasks'}</button>}
+        {clash&&<button onClick={()=>jump&&[clash.a.id,clash.b.id].includes(active)?jump('schedule'):visit(clash.a.id,false)}>Review overlap</button>}
+        <button onClick={()=>{const keys=dismissed.get(kv)??new Set<string>();keys.add(key);dismissed.set(kv,keys);refresh(n=>n+1)}}>Got it</button>
+      </div>
+    </section>;
+  }
+  const rows=state;
+  if(!rows.length)return <p>Context unavailable or excluded. Check Actions → Workspace context.</p>;
+  return <details className="across" open>
+    <summary>Across workspaces</summary>
     <small>Ghana today · Up to 12 owned spaces. Other snapshots can miss pending edits. Local events only. Check before planning.</small>
     {rows.map(({space,age,counts:n,highlights})=><section key={space.id}>
       <strong>{space.name}</strong>

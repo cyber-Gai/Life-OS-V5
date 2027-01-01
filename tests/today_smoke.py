@@ -55,8 +55,16 @@ with sync_playwright() as pw:
         if os.getenv('PREVIEW_DIR'):
             page.screenshot(path=os.path.join(os.environ['PREVIEW_DIR'],f'today-{w}.png'))
     expect(page.locator('.brief')).to_contain_text('Explore the coast › Route')
+    expect(page.locator('.brief')).to_contain_text('Collect the map')
+    expect(page.locator('.brief')).to_contain_text('Google not checked')
     page.get_by_text('Review overlap').click()
     expect(page.locator('#schedule')).to_be_focused()
+    page.get_by_role('button',name='Talk to Gai').click()
+    expect(page.locator('.hello')).to_contain_text('Collect the map')
+    page.get_by_role('button',name='Got it').click()
+    expect(page.locator('.hello')).not_to_contain_text('Collect the map')
+    page.get_by_role('navigation').get_by_role('button',name='Today').click()
+    expect(page.locator('.brief')).to_contain_text('caught up')
     assert not writes
     page.get_by_role('button',name='Next day').click()
     expect(page.get_by_label('Agenda day')).to_have_value('2026-05-02')

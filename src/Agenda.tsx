@@ -92,8 +92,6 @@ export function Agenda({owned,visit,talk,context,homeVisit,uid,workspace,data,ac
   const goal=goals.find(g=>g.id===project?.goal_id);
   const habit=due.find(h=>!logs.some(l=>l.habit_id===h.id && l.day===day && l.done));
   const brief=current && context && allowed;
-  const clash=brief && findOverlaps(expandAll(data.events.filter(e=>e.workspace_id===workspace.id),
-    ...dayBounds(day,planningZone))).find(({a,b})=>Math.min(a.end,b.end)>now);
   const jump=(id:string)=> {
     const panel=document.getElementById(id);
     panel?.focus({preventScroll:true});
@@ -123,19 +121,13 @@ export function Agenda({owned,visit,talk,context,homeVisit,uid,workspace,data,ac
       {total>0 ? <div className="meter"><progress aria-label="Daily progress" value={count} max={total}/>{count} of {total} done</div> : <small>No tasks or habits scheduled.</small>}
     </div>
     {brief && <aside className="brief" aria-label="Gai daily brief">
-      <strong><Owl/> Gai · {workspace.name}</strong>
-      <small>Ghana time · Local view may be out of date</small>
-      {focus ? <p>My pick: <b>{focus.title}</b> · {focus.due ? focus.due<day?'overdue':'due today':'undated'} · {focus.priority} priority
-        {project && <small>{goal && goal.title+' › '}{project.title}</small>}</p>
-        : <p>{habit?'One small win to try':'No focus task from this snapshot. Pick a priority below.'}</p>}
-      {clash && <p>Plans overlap at {clock(Math.max(clash.a.start,clash.b.start,Date.parse(day)))}. Check both before committing.</p>}
+      <strong><Owl/> Gai</strong>
+      <Across compact owned={owned} visit={visit} kv={context} active={workspace.id} data={data} jump={jump}
+        project={project&&focus?{id:focus.id,label:(goal?goal.title+' › ':'')+project.title}:undefined}/>
       <div>
         <button className="primary" onClick={talk}>Talk to Gai</button>
-        {clash && <button onClick={()=>jump('schedule')}>Review overlap</button>}
-        {focus && <button onClick={()=>jump('priorities')}>Review tasks</button>}
         {habit && <button onClick={()=>jump('routines')}>Check habit · {habit.title}</button>}
       </div>
-    <Across compact owned={owned} visit={visit} kv={context} active={workspace.id} data={data}/>
     </aside>}
     <form key={day} className="add capture" onSubmit={e=>{
       e.preventDefault();

@@ -212,10 +212,10 @@ function Home({ session }: { session: Session }) {
     }
   }
 
-  function visit(id:string,goals:boolean){
+  function visit(id:string,goals:boolean|'tasks'){
     if(!owned.some(w=>w.id===ws)||!owned.some(w=>w.id===id))return;
     chooseWorkspace(id);
-    navigate(goals?'goals':'agenda');
+    navigate(goals==='tasks'?'tasks':goals?'goals':'agenda');
   }
 
   const batch=batches[ws]??blank;
