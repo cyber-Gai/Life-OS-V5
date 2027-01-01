@@ -117,3 +117,9 @@ html:has(.chatRoom.typing),body:has(.chatRoom.typing){overflow:hidden;overflow-a
 .chatRoom .hello section p{max-width:34ch;font:500 17px/1.35 Fraunces,serif;margin-bottom:6px}
 .chatRoom .hello section small{color:#e4f4ef}
 .chatRoom .hello section button{margin:5px 4px 0 0;min-height:44px;white-space:normal}
+
+@media (min-width:921px){
+  .gai.chatRoom{max-width:1040px;width:100%;box-sizing:border-box}
+  .chatRoom .thread :is(.mine,.theirs){max-width:min(78%,72ch)}
+  .chatRoom .thread .latest:has(form,button){max-width:100%}
+}

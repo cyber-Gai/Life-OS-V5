@@ -1,3 +1,4 @@
+import {openGoal} from './progress';
 import {completion} from './complete';
 import {reply} from './gai';
 import {followUp} from './across';
@@ -23,7 +24,7 @@ export function intentions(questions:string[],data:Data,ws:string){
     const matches=(goal?data.goals:data.tasks).filter(t=>t.workspace_id===ws&&norm(t.title)===norm(name));
     if(matches.length!==1){uncertain=true;continue}
     const t=matches[0];
-    if(t.version<1||!t.version||('done' in t?t.done:t.status!=='active'))continue;
+    if(t.version<1||!t.version||('done' in t?t.done:!openGoal(t,data)))continue;
     items.push({id:t.id,title:t.title,goal});
     if(items.length===3)break;
   }

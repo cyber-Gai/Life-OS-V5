@@ -300,7 +300,7 @@ export function GoalsView({ data, act }: { data: Data; act: Actions }) {
                       year: 'numeric',
                       timeZone: 'UTC',
                     })}
-                    {' · ' +
+                    {h !== 'complete' && ' · ' +
                       (days === 0
                         ? 'Today'
                         : Math.abs(days) +

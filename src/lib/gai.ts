@@ -1,3 +1,4 @@
+import {openGoal} from './progress';
 import type { Data } from './types';
 
 export type Draft = { entity: 'tasks' | 'goals'; title: string };
@@ -7,7 +8,7 @@ export function reply(input: string, data: Data, workspace: string): Reply {
   const message = input.trim();
   if (/^(summary|what(['’]s| is) open\??|show my tasks)$/i.test(message)) {
     const open = data.tasks.filter(t => t.workspace_id === workspace && !t.done);
-    const active = data.goals.filter(g => g.workspace_id === workspace && g.status === 'active');
+    const active = data.goals.filter(g => g.workspace_id === workspace && openGoal(g,data));
     const sample = open.slice(0, 3).map(t => '• ' + t.title);
     return { text: [`Open tasks · ${open.length}    Active goals · ${active.length}`, ...sample].join('\n') };
   }

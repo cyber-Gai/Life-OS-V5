@@ -1,3 +1,4 @@
+import {openGoal} from './progress';
 import type { Data, Priority } from './types';
 
 export function localDay(offset = 0, date = new Date()) {
@@ -69,7 +70,7 @@ export function dialoguePlan(rows:Snapshot[],data:Data,ws:string,now:number,week
   const unknown=rows.filter(r=>!usable(r)||!r.busy);
   const task=current&&usable(current)?dailyPlan(data,ws,day).filter(t=>t.due&&t.due<=end)
     .sort((a,b)=>a.due!.localeCompare(b.due!))[0]:undefined;
-  const goal=current&&usable(current)?data.goals.filter(g=>g.workspace_id===ws&&g.status==='active'&&g.target_date&&g.target_date<=end)
+  const goal=current&&usable(current)?data.goals.filter(g=>g.workspace_id===ws&&openGoal(g,data)&&g.target_date&&g.target_date<=end)
     .sort((a,b)=>a.target_date!.localeCompare(b.target_date!))[0]:undefined;
   const other=fresh.find(r=>r.space.id!==ws&&r.nextDue);
   const earlier=other?.nextDue&&(!task||other.nextDue<=task.due!);

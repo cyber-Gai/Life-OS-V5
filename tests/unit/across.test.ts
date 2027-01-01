@@ -27,7 +27,7 @@ it('keeps stale, missing, and unsupported calendar states distinct',async()=>{
  const rows=await read();
  expect(rows[0]).toMatchObject({age:15,counts:{events:null,due:1}});
  expect(rows[1].counts).toBeUndefined();
- expect(get.mock.calls.every(([k])=>/^(gai:context:excluded|data:[abc]:(snapshotAt|tasks|events|milestones|goals))$/.test(k))).toBe(true);
+ expect(get.mock.calls.every(([k])=>/^(gai:context:excluded|data:[abc]:(snapshotAt|tasks|projects|events|milestones|goals))$/.test(k))).toBe(true);
 });
 it('denies unowned and excluded sources before reads and caps comparisons',async()=>{
  const {read,get,store}=fixture();

@@ -34,3 +34,24 @@ describe('health', () => {
     ['active', '2026-11-11', null, 'at-risk'], ['active', '2026-11-12', null, 'on-track'],
   ])('%s / %s / %s%% -> %s', (status, target, pct, want) => expect(health(status as any, target as any, pct as any, today)).toBe(want));
 });
+
+import {openGoal} from '../../src/lib/progress';
+import {reply} from '../../src/lib/gai';
+import {emptyData} from '../../src/lib/types';
+import {counts} from '../../src/lib/across';
+it('excludes derived finishes from summaries until work reopens',()=>{
+ const g={...G('g'),workspace_id:'a',target_date:'2026-01-01'};
+ const d={...emptyData(),goals:[g],projects:[{...P('p','g'),workspace_id:'a'}],tasks:[{...T('a','p',true),workspace_id:'a'}]};
+ expect(openGoal(g,d)).toBe(false);
+ expect(counts(d,'a','2027-01-01').goals).toBe(0);
+ expect(reply('summary',d,'a').text).toContain('Active goals · 0');
+ d.tasks.push({...T('b','p',false),workspace_id:'other'});
+ expect(openGoal(g,d)).toBe(false);
+ d.tasks.push({...T('c','p',false),workspace_id:'a'});
+ expect(openGoal(g,d)).toBe(true);
+ expect(counts(d,'a','2027-01-01').goals).toBe(1);
+});
+it('does not round incomplete projects or goals to 100',()=>{
+ const tasks=Array.from({length:250},(_,i)=>T(String(i),'p',i!==0));
+ expect(goalStats(G('g'),[P('p','g'),P('q','g','completed')],tasks).pct).toBe(99);
+});

@@ -1,3 +1,4 @@
+import {openGoal} from './progress';
 import type {PriorityItem} from './checkin';
 import {stepRequest} from './steps';
 import type {Data,Workspace} from './types';
@@ -21,7 +22,7 @@ export type AcrossProps={owned:Workspace[];visit:(id:string,plan:boolean|'tasks'
 type Counts={due:number;late:number;goals:number;milestones:number;events:number|null};
 export type Snapshot={priorities?:PriorityItem[];windows?:{start:number;end:number}[];space:Workspace;age?:number;counts?:Counts;busy?:{start:number;end:number}[];nextDue?:string;highlights?:string[]};
 
-export function counts(d:Pick<Data,'tasks'|'goals'|'milestones'|'events'>,id:string,day:string):Counts {
+export function counts(d:Pick<Data,'tasks'|'goals'|'milestones'|'events'> & Partial<Pick<Data,'projects'>>,id:string,day:string):Counts {
   const open=d.tasks.filter(t=>t.workspace_id===id&&!t.done);
   let events=null;
   if(Array.isArray(d.events)){
@@ -31,7 +32,7 @@ export function counts(d:Pick<Data,'tasks'|'goals'|'milestones'|'events'>,id:str
   return {
     due:open.filter(t=>t.due===day).length,
     late:open.filter(t=>t.due&&t.due<day).length,
-    goals:d.goals.filter(g=>g.workspace_id===id&&g.status==='active'&&g.target_date&&g.target_date<=day).length,
+    goals:d.goals.filter(g=>g.workspace_id===id&&openGoal(g,d)&&g.target_date&&g.target_date<=day).length,
     milestones:d.milestones.filter(m=>m.workspace_id===id&&!m.done&&m.due&&m.due<=day).length,
     events
   };
@@ -48,18 +49,18 @@ export async function snapshots(kv:KV,owned:Workspace[],active:string,data:Data,
     const key='data:'+space.id+':';
     try{
       const at=refreshed.get(kv)?.get(space.id);
-      const [tasks,goals,milestones,events]=await Promise.all([
+      const [tasks,goals,milestones,events,projects]=await Promise.all([
         kv.get<Data['tasks']>(key+'tasks'),kv.get<Data['goals']>(key+'goals'),
-        kv.get<Data['milestones']>(key+'milestones'),kv.get<Data['events']>(key+'events')
+        kv.get<Data['milestones']>(key+'milestones'),kv.get<Data['events']>(key+'events'),kv.get<Data['projects']>(key+'projects')
       ]);
       if(tasks&&goals&&milestones){
-        const source=space.id===active?data:{tasks,goals,milestones,events:events!};
+        const source=space.id===active?data:{tasks,goals,milestones,events:events!,projects};
         row.counts=counts(source,space.id,day);
         if(brief){
           const here=(t:{workspace_id:string})=>t.workspace_id===space.id;
           row.priorities=[
             ...source.tasks.filter(t=>here(t)&&!t.done&&t.due).map(t=>({id:t.id,title:t.title,due:t.due!,rank:{High:0,Medium:2,Low:3}[t.priority]??2,goal:false})),
-            ...source.goals.filter(g=>here(g)&&g.status==='active'&&g.target_date).map(g=>({id:g.id,title:g.title,due:g.target_date!,rank:1,goal:true})),
+            ...source.goals.filter(g=>here(g)&&openGoal(g,source)&&g.target_date).map(g=>({id:g.id,title:g.title,due:g.target_date!,rank:1,goal:true})),
             ...source.milestones.filter(m=>here(m)&&!m.done&&m.due).map(m=>({id:m.id,title:m.title,due:m.due!,rank:1,goal:true}))
           ];
           if(row.counts.events!==null)row.windows=expandAll(source.events.filter(here),...dayBounds(day,planningZone))
@@ -69,7 +70,7 @@ export async function snapshots(kv:KV,owned:Workspace[],active:string,data:Data,
           const inScope=(t:{workspace_id:string})=>t.workspace_id===space.id;
           const open=source.tasks.filter(t=>inScope(t)&&!t.done)
             .sort((a,b)=>(a.due??'9999').localeCompare(b.due??'9999'));
-          const goals=source.goals.filter(g=>inScope(g)&&g.status==='active');
+          const goals=source.goals.filter(g=>inScope(g)&&openGoal(g,source));
           row.highlights=[
             ...open.slice(0,3).map(t=>'Task · '+t.title+(t.due?' · '+t.due:'')),
             ...goals.slice(0,2).map(g=>'Goal · '+g.title+(g.target_date?' · '+g.target_date:'')),
@@ -87,11 +88,11 @@ export async function snapshots(kv:KV,owned:Workspace[],active:string,data:Data,
           const dates=[
             ...source.tasks.filter(t=>inScope(t)&&!t.done).map(t=>t.due),
             ...source.milestones.filter(m=>inScope(m)&&!m.done).map(m=>m.due),
-            ...source.goals.filter(g=>inScope(g)&&g.status==='active').map(g=>g.target_date)
+            ...source.goals.filter(g=>inScope(g)&&openGoal(g,source)).map(g=>g.target_date)
           ].filter((d):d is string=>!!d&&d<=through).sort();
           row.nextDue=dates[0];
           row.counts.due=source.tasks.filter(t=>inScope(t)&&!t.done&&t.due&&t.due>=day&&t.due<=through).length;
-          row.counts.goals=source.goals.filter(g=>inScope(g)&&g.status==='active'&&g.target_date&&g.target_date<=through).length;
+          row.counts.goals=source.goals.filter(g=>inScope(g)&&openGoal(g,source)&&g.target_date&&g.target_date<=through).length;
           row.counts.milestones=source.milestones.filter(m=>inScope(m)&&!m.done&&m.due&&m.due<=through).length;
           if(Array.isArray(events)){
             row.busy=expandAll(source.events.filter(inScope),dayBounds(day,planningZone)[0],dayBounds(through,planningZone)[1])

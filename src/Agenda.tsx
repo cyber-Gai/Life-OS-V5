@@ -1,3 +1,4 @@
+import {openGoal} from './lib/progress';
 import {Across} from './Across';
 import type {AcrossProps} from './lib/across';
 import { useEffect, useLayoutEffect, useState } from 'react';
@@ -72,7 +73,7 @@ export function Agenda({owned,visit,talk,context,homeVisit,uid,workspace,data,ac
   const finished = data.tasks.filter(t=>t.workspace_id===workspace.id && t.done && t.due===day);
   const total = scheduled.length + finished.length + due.length;
   const count = ticks + finished.length;
-  const goals = data.goals.filter(g=>g.workspace_id===workspace.id && g.status==='active');
+  const goals = data.goals.filter(g=>g.workspace_id===workspace.id && openGoal(g,data));
   const [allowed,allow] = useState(false);
   useEffect(()=>{
     let seq=0;
