@@ -1,3 +1,4 @@
+import {Recap} from './Recap';
 import {Across} from './Across';
 import {recent,followUp,type AcrossProps} from './lib/across';
 import {planningClock,planningZone} from './lib/dates';
@@ -51,6 +52,7 @@ export function Gai({ owned,visit,today,complete,openTasks,initialDump, workspac
   const [review,show]=useState<{rows:Task[];day:string}>();
   const [selected,pick]=useState<string[]>([]);
   const follow=followUp(input);
+  const [recap,setRecap]=useState<'screen'|'device'>();
   const [panel,display]=useState(false);
   const focus=useRef<{task:Task;day:string}>();
   const lastAction=useRef('');
@@ -96,7 +98,7 @@ export function Gai({ owned,visit,today,complete,openTasks,initialDump, workspac
         .eq('workspace_id',workspace.id).maybeSingle();
       if(error)throw error;
       const prior:Turn[]=row?.turns??[];
-      focus.current=undefined;lastAction.current='';display(false);
+      focus.current=undefined;lastAction.current='';display(false);setRecap(undefined);
       setTurns(prior.slice(0,-1));
       const last=prior.at(-1);
       setQuestion(last?.question??'');
@@ -122,7 +124,7 @@ export function Gai({ owned,visit,today,complete,openTasks,initialDump, workspac
     setBusy(true);
     try{
       await saveCloud();
-      setCloud(undefined);setTurns([]);focus.current=undefined;lastAction.current='';display(false);setQuestion('');setResponse(undefined);notify('Saved chat erased.');
+      setCloud(undefined);setTurns([]);focus.current=undefined;lastAction.current='';display(false);setRecap(undefined);setQuestion('');setResponse(undefined);notify('Saved chat erased.');
     }catch{setCloud(undefined);notify('Erase unconfirmed. Reload saved chat before retrying.')}
     finally{setBusy(false)}
   }
@@ -137,12 +139,15 @@ export function Gai({ owned,visit,today,complete,openTasks,initialDump, workspac
     setPending(true);
     try {
       let result: Reply;
-      display(false);
+      display(false);setRecap(undefined);
       const priorFocus=focus.current;
       const fresh=!!complete&&navigator.onLine&&recent(kv,workspace.id,Date.now());
       const valid=priorFocus&&fresh&&localDay()===priorFocus.day&&unchanged(priorFocus.task,data.tasks,workspace.id);
       if(!why&&follow!=='when'||!valid)focus.current=undefined;
-      if(follow==='context'&&!review){
+      if(follow==='resume'&&!review){
+        if(complete)setRecap('screen');
+        result={text:complete?'Let’s pick up in '+workspace.name+'.':'Reconnect in a workspace you own to check earlier requests.'};
+      }else if(follow==='context'&&!review){
         result={text:'For focus I use open tasks and local events in '+workspace.name+'. '+(local?'You chose '+local+'s.':'No time preference selected.')+' Change this in Memory. Manage workspace summaries in Actions. These replies stay here.'};
       }else if(follow==='when'&&!review){
         if(!priorFocus)result={text:'I’m missing the task. Ask “What’s next?” and we’ll find a starting point.'};
@@ -299,7 +304,7 @@ export function Gai({ owned,visit,today,complete,openTasks,initialDump, workspac
   },[dump]);
   useEffect(()=>{
     if(!dump && stream.current) stream.current.scrollTop=tools.current?.open && !question?0:stream.current.scrollHeight;
-  },[question,response,dump]);
+  },[question,response,dump,recap]);
   return <section ref={room} className="gai chatRoom">
     <header className="gaiIntro"><Owl/><h1>Gai</h1>
       <button disabled={busy||pending||!!review||!!response?.draft} onClick={today}>Today</button>
@@ -318,7 +323,7 @@ export function Gai({ owned,visit,today,complete,openTasks,initialDump, workspac
       <p>Continue across devices and save the next questions and replies here, including canceled previews. Keeps the latest 20. Saving stops when you leave Gai. Previous local history stays on this device. Chat history is never sent to AI.</p>
       <button disabled={busy||pending||!!review||!!response?.draft} onClick={resume}>{cloud?'Reload saved chat':'Continue & save across devices'}</button>
       {cloud && <>
-        <button disabled={pending||busy} onClick={()=>{setCloud(undefined);notify('Saving stopped. Saved chat remains available.')}}>Stop saving</button>
+        <button disabled={pending||busy} onClick={()=>{setRecap(undefined);setCloud(undefined);notify('Saving stopped. Saved chat remains available.')}}>Stop saving</button>
         <button disabled={pending||busy||!!review||!!response?.draft||!cloud.revision} onClick={erase}>Erase saved chat</button>
       </>}
     </section>}
@@ -328,10 +333,14 @@ export function Gai({ owned,visit,today,complete,openTasks,initialDump, workspac
     {warning && <p role="alert">{warning}</p>}
     <details>
       <summary>Request history ({history.length})</summary>
-      <button disabled={!ready || pending || busy || !history.length} onClick={() => { setResponse(undefined); setQuestion(""); setTurns([]);focus.current=undefined;lastAction.current='';display(false); void store([]); }}>Clear history</button>
+      {complete&&history.length>0&&<button disabled={busy||pending||!!review||!!response?.draft} onClick={()=>{
+        if(tools.current)tools.current.open=false;
+        focus.current=undefined;display(false);setRecap('device');setRemote(false);setSol(false);selectMemory(undefined);
+      }}>Recap device history</button>}
+      <button disabled={!ready || pending || busy || !history.length} onClick={() => { setResponse(undefined); setQuestion(""); setTurns([]);focus.current=undefined;lastAction.current='';display(false);setRecap(undefined); void store([]); }}>Clear history</button>
       {[...history].reverse().map((turn, i) => <p key={i}><b>{turn.question}</b><br/>{turn.answer}<br/>
         <button disabled={pending || busy || !!response?.draft} onClick={() => setInput(turn.question)}>Reuse</button>{' '}
-        <button disabled={pending || busy} onClick={() => {setTurns([]);focus.current=undefined;lastAction.current='';display(false);if(!response?.draft){setQuestion("");setResponse(undefined)} void store(history.filter((_, j) => j !== history.length - i - 1))}}>Forget</button>
+        <button disabled={pending || busy} onClick={() => {setTurns([]);focus.current=undefined;lastAction.current='';display(false);setRecap(undefined);if(!response?.draft){setQuestion("");setResponse(undefined)} void store(history.filter((_, j) => j !== history.length - i - 1))}}>Forget</button>
       </p>)}
     </details>
 
@@ -368,7 +377,7 @@ export function Gai({ owned,visit,today,complete,openTasks,initialDump, workspac
               </form>}{' '}
           <button disabled={busy} onClick={dismiss}>Cancel</button>
         </>}
-        {!response.draft && !review && (['focus','when'].includes(followUp(question)??'')?
+        {!response.draft && !review && !recap && (['focus','when'].includes(followUp(question)??'')?
           <button onClick={today}>Check Today</button>:<button onClick={openTasks}>Open tasks</button>)}
         {!response.draft&&!review&&focus.current&&<button disabled={busy||pending} onClick={()=>{
           focus.current=undefined;setResponse({text:'Suggestion cleared. Your task is unchanged.'});
@@ -376,6 +385,10 @@ export function Gai({ owned,visit,today,complete,openTasks,initialDump, workspac
         {local&&!review&&!response.draft&&<button onClick={()=>choose(undefined)}>Stop using {local} preference</button>}
       </div>}
     </div>
+      {cloud&&question&&!recap&&!review&&!response?.draft&&<button className="resume" disabled={busy||pending||!!input||remote}
+        onClick={()=>{setInput('Where did we leave off?');editor.current?.focus()}}>Pick up where we left off</button>}
+    {recap&&complete&&!dump&&<Recap questions={(recap==='device'?history:turns).map(t=>t.question)}
+      data={data} ws={workspace.id} kv={kv} open={visit} close={()=>setRecap(undefined)}/>}
     {panel&&!dump&&complete&&<Across owned={owned} visit={visit} active={workspace.id} data={data} kv={kv}/>}
     {review && <fieldset disabled={busy} className="finishTasks">
       <legend>{workspace.name} · Review completion · {review.day} Ghana</legend>

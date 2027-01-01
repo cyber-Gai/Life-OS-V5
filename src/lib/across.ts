@@ -68,6 +68,7 @@ export function followUp(input:string){
   if(/^(what did (we|i|you) (just )?(do|change|queue|complete|cancel)|did (it|that|they) (work|save|sync)|what happened)$/.test(s))return 'status';
   if(/^(what did we talk about|what were we (discussing|talking about)|what did i (just )?(ask|say)|where were we)$/.test(s))return 'recap';
   if(/^(what('s| is) next|what should i (do|focus on)( next)?|plan my day)$/.test(s))return 'focus';
+  if(/^(recap|catch me up|what('s| is) unfinished|what did (we|i) leave unfinished|where did we leave off|pick up where we left off|continue where we left off)$/.test(s))return 'resume';
   if(/^(when|when should i (do|start) (it|that)|what time|find (me )?a time)$/.test(s))return 'when';
   if(/^(what (context|memory) are you using|what do you remember about me)$/.test(s))return 'context';
   if(/^(i (just )?(finished|did|completed) (it|that)|done|mark (it|that) (as )?done|complete (it|that))$/.test(s))return 'finished';
