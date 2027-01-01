@@ -106,3 +106,11 @@ html:has(.chatRoom.typing),body:has(.chatRoom.typing){overflow:hidden;overflow-a
 .chatRoom.typing .thread{padding-bottom:4px}
 .chatRoom.typing .gaiIntro{min-height:44px}
 @media(max-width:360px){.chatRoom .modeLine{gap:4px}.chatRoom .modeLine button{padding-inline:6px}}
+.chatRoom .modeLine dialog {padding:16px;font-size:15px;line-height:1.45;overflow-wrap:anywhere}
+.chatRoom .modeLine dialog::backdrop {background:#031c1ebb}
+.chatRoom .modeLine dialog select {font-size:16px;min-height:44px}
+@media(max-width:420px){
+  .chatRoom .modeLine{gap:3px}
+  .chatRoom .modeLine>button{padding-inline:5px;font-size:13px;white-space:nowrap}
+  .chatRoom .modeLine small{font-size:11px;min-width:0}
+}

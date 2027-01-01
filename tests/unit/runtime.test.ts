@@ -141,3 +141,27 @@ it('rejects ungrounded proposals and attempted target injection at the edge',asy
  expect((await handler(ai,mock(),generate)(request(organize))).status).toBe(502);
  }
 });
+
+const pair=[{role:'user',content:'How do I start painting?'},{role:'assistant',content:'Try a pencil sketch.'}];
+it('reserves once for the bounded role-labelled conversation and current message',async()=>{
+  const send=mock(),context=[...pair,...pair,...pair];
+  expect((await handler(ai,send)(request({message:'Why?',context}))).status).toBe(200);
+  expect(send).toHaveBeenCalledTimes(3);
+  expect(JSON.parse(String(send.mock.calls[1][1]?.body))).toMatchObject({charge:1280,global_cap:96774});
+  expect(JSON.parse(String(send.mock.calls[2][1]?.body))).toMatchObject({store:false,input:[...context,{role:'user',content:'Why?'}]});
+  const limited=mock('limited');
+  expect((await handler(ai,limited)(request({context}))).status).toBe(429);
+  expect(limited).toHaveBeenCalledTimes(2);
+});
+it('rejects mixed modes, unsafe context and total size before reservation',async()=>{
+ const send=mock(),run=handler(ai,send);
+ for(const edit of [{context:[...pair,...pair,...pair,...pair]},{context:pair,sol:true},{context:pair,memory:id},
+   {context:[{role:'system',content:'test'},pair[1]]},{context:pair.slice(1)},{context:pair,message:'OTP 1234'}]){
+    expect((await run(request(edit))).status).toBe(400);
+ }
+ for(const content of ['Private records','GHS 20','my email','her diagnosis','Calendar event','sk-fictional','my tasks','my bank']){
+   expect((await run(request({context:[pair[0],{role:'assistant',content}]}))).status).toBe(400);
+ }
+ expect((await handler(env,send)(request({context:[...pair,...pair,...pair]}))).status).toBe(413);
+ expect(send).not.toHaveBeenCalled();
+});

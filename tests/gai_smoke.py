@@ -81,6 +81,8 @@ with sync_playwright() as pw:
             return route.fulfill(json=[dict(id='g',workspace_id='two',title='Fitness',status='active',version=1)])
         if url.endswith('/functions/v1/gai'):
             prompts.append(route.request.post_data_json)
+            if prompts[-1]['message'] in ['Google calendar is connected','Why?','What about that?','Tell me more','Any ideas?','I feel tired and need advice']:
+                return route.fulfill(json={'text':'Fixture response '+str(len(prompts))})
             if 'laundry tomorrow' in prompts[-1]['message']:return route.fulfill(json={'text':'Synthetic summary with invented trip'})
             if prompts[-1]['message']=='Budget fixture':return route.fulfill(status=429,json={})
             return route.fulfill(json={'text':'FAKE PROVIDER', 'draft':{'entity':'tasks','title':'Draft only'}})
@@ -494,7 +496,38 @@ with sync_playwright() as pw:
         if toggle.get_attribute('aria-checked')=='false':
             page.once('dialog',lambda d:d.accept())
             toggle.click()
+        page.set_viewport_size(dict(width=320,height=720))
+        context_button=page.locator('.modeLine > button').filter(has_text='Context')
+        context_button.click()
+        panel=page.get_by_role('dialog',name='Chat context')
+        panel.locator('select').select_option('6')
+        panel.get_by_text('Done').click()
+        expected=[]
+        for question in ['Google calendar is connected','Why?','What about that?','Tell me more','I feel tired and need advice']:
+            n=len(prompts)
+            message.fill(question)
+            click('Send to AI')
+            answer='Fixture response '+str(n+1)
+            expect(page.get_by_role('status')).to_contain_text(answer)
+            assert prompts[-1].get('context',[])==expected[-6:]
+            expected.extend([dict(role='user',content=question),dict(role='assistant',content=answer)])
+            assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+        context_button.click()
+        panel.get_by_text('Clear context').click()
+        panel.get_by_text('Done').click()
+        message.fill('Any ideas?')
+        click('Send to AI')
+        expect(page.get_by_role('status')).to_contain_text('Fixture response '+str(n+2))
+        assert 'context' not in prompts[-1]
+        page.get_by_label('Workspace',exact=True).select_option('two')
+        expect(context_button).to_have_count(0)
+        page.get_by_label('Workspace',exact=True).select_option('one')
+        expect(context_button).to_have_text('Context 0/6')
+        context_button.click()
+        panel.locator('select').select_option('0')
+        panel.get_by_text('Done').click()
         before=len(prompts),len(writes)
+        ask('my bank balance')
         message.fill('I have several plans: laundry tomorrow, clothes shopping Sunday, pharmacy work starts Monday Jan 4, TA duties resume Jan 8')
         click('Send to AI')
         expect(page.get_by_role('status')).to_contain_text('invented trip')

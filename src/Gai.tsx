@@ -1,3 +1,5 @@
+import {ChatContext} from './ChatContext';
+import {connection,restricted,safeLine,validLines,type Line} from '../supabase/functions/_shared/talk';
 import {turnRequest,turnTasks} from './lib/turnTasks';
 import {useTalkViewport} from './useTalkViewport';
 import {enabled,privateTopic} from './lib/talkMode';
@@ -64,22 +66,40 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
   const modeKey='gai:paid:v1:'+uid+':'+workspace.id;
   const [opted,setOpted]=useState(()=>enabled(modeKey));
   const remote=!!complete&&available&&opted;
+  const contextKey=modeKey+':context';
+  function preference(){
+    try{const n=Number(localStorage.getItem(contextKey));return [2,4,6].includes(n)?n:0}catch{return 0}
+  }
+  const [limit,setLimit]=useState(preference);
+  const [lines,setLines]=useState<Line[]>([]);
+  const generation=useRef(0);
+  function forgetContext(){generation.current++;setLines([])}
+  function configure(n:number){
+    if(n===-1){forgetContext();return}
+    generation.current++;
+    try{
+      localStorage.setItem(contextKey,String(n));
+      setLimit(n);setLines(old=>n?old.slice(-n):[]);
+    }catch{setLimit(0);setLines([]);setModeError('Context paused. Device storage unavailable.')}
+  }
+  useEffect(()=>{if(!remote)forgetContext()},[remote]);
   const [modeError,setModeError]=useState('');
   function toggleMode(){
     if(!complete)return;
-    if(!remote&&!confirm('Enable AI mode in '+workspace.name+' on this device? Each broader message you send goes to OpenAI and may cost money. Local commands and check-ins stay free. No background requests. $3 monthly app cap. Turn off anytime.'))return;
+    if(!remote&&!confirm('Enable AI mode in '+workspace.name+' on this device? Each broader message you send goes to OpenAI and may cost money. Up to six recent eligible Talk messages from this session may accompany Luna questions. Change or disable this in Context. Local commands stay free. No background requests. $3 monthly app cap. Turn off anytime.'))return;
     setSol(false);selectMemory(undefined);previewAI(false);
     try{
-      if(remote)localStorage.removeItem(modeKey);else localStorage.setItem(modeKey,'on');
+      if(remote){forgetContext();localStorage.removeItem(modeKey)}
+      else{if(localStorage.getItem(contextKey)===null)configure(6);localStorage.setItem(modeKey,'on')}
       setModeError('');setOpted(enabled(modeKey));
     }catch{setOpted(false);setModeError('AI paused. Device preference unavailable.')}
     editor.current?.focus({preventScroll:true});
   }
   useEffect(()=>{
-    const sync=()=>{if(!enabled(modeKey)){setOpted(false);previewAI(false);selectMemory(undefined);setSol(false)}};
+    const sync=()=>{if(preference()!==limit){forgetContext();setLimit(Math.min(preference(),limit))}if(!enabled(modeKey)){setOpted(false);previewAI(false);selectMemory(undefined);setSol(false)}};
     window.addEventListener('storage',sync);window.addEventListener('pageshow',sync);
     return ()=>{window.removeEventListener('storage',sync);window.removeEventListener('pageshow',sync)};
-  },[modeKey]);
+  },[modeKey,limit]);
   const [pending, setPending] = useState(false);
   const active = useRef<AbortController>();
 
@@ -94,14 +114,16 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
   const lastAction=useRef('');
   const intent=completion(input);
   const [question,setQuestion]=useState("");
-  const why=!!question && /^(?:why[?!. ]*$|why (?:can|did|do|not)|how come\b|what do you mean|can you explain (?:that|why))/i.test(input.trim());
+  const why=!(remote&&response?.ai)&&!!question && /^(?:why[?!. ]*$|why (?:can|did|do|not)|how come\b|what do you mean|can you explain (?:that|why))/i.test(input.trim());
   const localCommand=/^(summary|show my tasks|what(['’]s| is) open[?]?|(?:please +)?(?:add|create) +(?:a +)?(task|goal)\b.*)$/i.test(input.trim());
   const chat=!review&&!intent&&!localCommand&&(!follow||follow==='clarify')?listen(input,response?.cue):undefined;
   const privateRequest=!!noteIntent||!!chat&&!chat.cue;
   const recentTurn=useRef<{text:string;day:string}>();
   const convert=turnRequest(input);
   const resetTurn=/^(?:reset|start over|new topic|never mind|nevermind|forget that list|clear context)[.!]?$/i.test(input.trim());
-  const paid=!convert&&!resetTurn&&remote && !!input.trim() && !response?.draft && !chat && !privateTopic(input) && !privateRequest && !follow && !localCommand && !intent && !why && !review;
+  const privateText=restricted(input)||(!connection(input)&&privateTopic(input));
+  const quickGreeting=/^(?:(?:hi|hey|hello|good morning|good evening)(?:[ ,]+gai)?|just listen|thanks|thank you)[.!? ]*$/i.test(input.trim());
+  const paid=!convert&&!resetTurn&&remote && !!input.trim() && !response?.draft && !quickGreeting && !privateText && !privateRequest && !follow && !localCommand && !intent && !why && !review;
   function dismiss(){
     lastAction.current='Review canceled. Nothing queued.';
     show(undefined);pick([]);setResponse({text:lastAction.current});
@@ -142,7 +164,7 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
       focus.current=undefined;lastAction.current='';display(false);setRecap(undefined);
       requestNote(undefined);setTurns(prior.slice(0,-1));
       const last=prior.at(-1);
-      recentTurn.current=undefined;
+      forgetContext();recentTurn.current=undefined;
       setQuestion(last?.question??'');
       setResponse(last?{text:last.answer}:undefined);
       setSol(false);selectMemory(undefined);
@@ -166,7 +188,7 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
     setBusy(true);
     try{
       await saveCloud();
-      requestNote(undefined);setCloud(undefined);setTurns([]);focus.current=undefined;lastAction.current='';display(false);setRecap(undefined);setQuestion('');setResponse(undefined);notify('Saved chat erased.');
+      requestNote(undefined);setCloud(undefined);forgetContext();setTurns([]);focus.current=undefined;lastAction.current='';display(false);setRecap(undefined);setQuestion('');setResponse(undefined);notify('Saved chat erased.');
     }catch{setCloud(undefined);notify('Erase unconfirmed. Reload saved chat before retrying.')}
     finally{setBusy(false)}
   }
@@ -181,6 +203,10 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
     if(paid&&(memory||sol)&&!approved){previewAI(true);return}
     if(approved&&(!paid||!navigator.onLine))return;
     if (!input.trim() || busy || pending || response?.draft) return;
+    const contextual=paid&&!memory&&!sol&&limit>0&&preference()===limit&&safeLine(input);
+    const context=contextual?lines:[];
+    if(!contextual)forgetContext();
+    const epoch=generation.current;
     const controller = new AbortController();
     active.current = controller;
     if(question) setTurns(old=>[...old,{question,answer:response?.text??'Preview closed.'}].slice(-19));
@@ -323,10 +349,11 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
       }else if (paid && available) {
         setInput('');
         const { data: answer, error } = await supabase.functions.invoke('gai', {
-          body: { workspace: workspace.id, message: input, rid: crypto.randomUUID(), ...(sol?{sol:true}:{}), ...(memory ? {memory:memory.revision} : {}) },
+          body: { workspace: workspace.id, message: input, ...(context.length?{context}:{}), rid: crypto.randomUUID(), ...(sol?{sol:true}:{}), ...(memory ? {memory:memory.revision} : {}) },
           signal: controller.signal,
         });
         if(error?.context?.status===429){
+          forgetContext();
           setResponse({text:'The request or spending limit has been reached. Nothing retried. You can still use local chat.'});
           return;
         }
@@ -334,8 +361,13 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
         const draft = answer.draft;
         if (draft && (!['tasks','goals'].includes(draft.entity) || typeof draft.title !== 'string'
             || !draft.title.trim() || draft.title.length > 160)) throw Error();
+        if(!controller.signal.aborted&&epoch===generation.current&&contextual&&preference()===limit&&enabled(modeKey)){
+          const next:Line[]=[...context,{role:'user',content:input},{role:'assistant',content:answer.text}];
+          while(next.length>limit||next.length&&!validLines(next))next.splice(0,2);
+          setLines(draft?[]:next);
+        }
         result = { text: answer.text, draft,ai:true };
-       } else if(remote&&privateTopic(input)&&!localCommand)result={chat:true,text:'I kept that on this device. Try “Plan my day” for local priorities, or open the relevant workspace to check details.'};
+       } else if(remote&&privateText&&!localCommand)result={chat:true,text:'I kept that on this device. Try “Plan my day” for local priorities, or open the relevant workspace to check details.'};
       else if(localCommand) result=reply(input,data,workspace.id);
       else result={chat:true,text:available?'I’m not sure what you mean yet. What would you like help with? For a broader question, turn on AI mode with just the details you want to share.':'I’m not sure what you mean yet. Are you looking for a listening ear or help with a task?'};
       if (controller.signal.aborted) return;
@@ -347,6 +379,7 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
       if (!result.chat && !follow && !why && remember && ready) await store([...history, { question: input, answer: result.text }].slice(-20));
       setInput('');
     } catch {
+      if(!controller.signal.aborted)forgetContext();
       if (!controller.signal.aborted) setResponse({ text: 'AI unavailable. A sent request may count toward the limit. Nothing retried.' });
     } finally {
       if (active.current === controller) {
@@ -450,10 +483,10 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
         if(tools.current)tools.current.open=false;
         focus.current=undefined;display(false);setRecap('device');setSol(false);selectMemory(undefined);
       }}>Recap device history</button>}
-      <button disabled={!ready || pending || busy || !history.length} onClick={() => { setResponse(undefined); setQuestion(""); setTurns([]);focus.current=undefined;lastAction.current='';display(false);setRecap(undefined); void store([]); }}>Clear history</button>
+      <button disabled={!ready || pending || busy || !history.length} onClick={() => { setResponse(undefined); setQuestion(""); forgetContext();setTurns([]);focus.current=undefined;lastAction.current='';display(false);setRecap(undefined); void store([]); }}>Clear history</button>
       {[...history].reverse().map((turn, i) => <p key={i}><b>{turn.question}</b><br/>{turn.answer}<br/>
         <button disabled={pending || busy || !!response?.draft} onClick={() => setInput(turn.question)}>Reuse</button>{' '}
-        <button disabled={pending || busy} onClick={() => {setTurns([]);focus.current=undefined;lastAction.current='';display(false);setRecap(undefined);if(!response?.draft){setQuestion("");setResponse(undefined)} void store(history.filter((_, j) => j !== history.length - i - 1))}}>Forget</button>
+        <button disabled={pending || busy} onClick={() => {forgetContext();setTurns([]);focus.current=undefined;lastAction.current='';display(false);setRecap(undefined);if(!response?.draft){setQuestion("");setResponse(undefined)} void store(history.filter((_, j) => j !== history.length - i - 1))}}>Forget</button>
       </p>)}
     </details>
 
@@ -537,6 +570,7 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
         {available&&complete&&<button type="button" role="switch" aria-label="AI mode" aria-checked={remote}
           onClick={toggleMode} disabled={pending||busy}>{remote?'AI on':'AI off'}</button>}
         <small>{modeError||(remote?(paid?'Paid · $3/mo cap':'Local · Free'):'Local · Free')}</small>
+        {remote&&<ChatContext limit={limit} lines={lines} set={configure} disabled={pending||busy}/>}
         {remote&&<button type="button" disabled={pending||busy} onClick={()=>setSol(!sol)} aria-label="Sol for next AI request" aria-pressed={sol}>{sol?'Sol once':'Luna'}</button>}
       </div>
     <form style={{ display: 'flex', gap: 8 }} onSubmit={event => {
@@ -547,7 +581,7 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
         style={{ flex: 1, minWidth: 0, padding: 10 }} value={input} onChange={e => setInput(e.target.value)} />
       <button disabled={pending || busy || !input.trim() || !!response?.draft}>{paid ? memory||sol?'Review AI':'Send to AI' : 'Ask'}</button>
       {pending && <button type="button" onClick={() => {
-        active.current?.abort();
+        forgetContext();active.current?.abort();
         active.current = undefined;
         setPending(false);
         setSol(false);
