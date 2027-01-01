@@ -81,6 +81,7 @@ with sync_playwright() as pw:
             return route.fulfill(json=[dict(id='g',workspace_id='two',title='Fitness',status='active',version=1)])
         if url.endswith('/functions/v1/gai'):
             prompts.append(route.request.post_data_json)
+            if 'laundry tomorrow' in prompts[-1]['message']:return route.fulfill(json={'text':'Synthetic summary with invented trip'})
             if prompts[-1]['message']=='Budget fixture':return route.fulfill(status=429,json={})
             return route.fulfill(json={'text':'FAKE PROVIDER', 'draft':{'entity':'tasks','title':'Draft only'}})
         if url.endswith('/rpc/ensure_default_workspaces'):
@@ -412,6 +413,8 @@ with sync_playwright() as pw:
     if os.getenv('TEST_CALENDAR'):
         count = len(prompts),{json.dumps(w,sort_keys=True) for w in writes}
         click('Gai')
+        expect(page.get_by_text('Google Calendar · Read only')).to_have_count(0)
+        click('Agenda')
         click('Google Calendar · Read only')
         click('Connect Calendar')
         expect(page.get_by_text('Choose the verified Google account used for Life OS.')).to_be_visible()
@@ -484,6 +487,42 @@ with sync_playwright() as pw:
         expect(page.get_by_text('Fixture subject')).to_have_count(0)
     else:
         expect(page.get_by_text('Gmail',exact=True)).to_have_count(0)
+    if os.getenv('TEST_AI'):
+        page.clock.set_fixed_time('2027-01-01T00:15:00Z')
+        click('Gai')
+        click('Talk')
+        if toggle.get_attribute('aria-checked')=='false':
+            page.once('dialog',lambda d:d.accept())
+            toggle.click()
+        before=len(prompts),len(writes)
+        message.fill('I have several plans: laundry tomorrow, clothes shopping Sunday, pharmacy work starts Monday Jan 4, TA duties resume Jan 8')
+        click('Send to AI')
+        expect(page.get_by_role('status')).to_contain_text('invented trip')
+        message.fill("Let's make them into tasks")
+        click('Ask')
+        rows=page.locator('.proposal')
+        expect(rows).to_have_count(4)
+        assert rows.locator('textarea').evaluate_all('els=>els.map(e=>e.value)')==['laundry','clothes shopping','pharmacy work starts','TA duties resume']
+        assert rows.locator('[type=date]').evaluate_all('els=>els.map(e=>e.value)')==['2027-01-02','2027-01-03','2027-01-04','2027-01-08']
+        expect(rows.locator('input:checked')).to_have_count(0)
+        rows.first.locator('textarea').fill('Wash clothes')
+        page.once('dialog',lambda d:d.accept())
+        click('Discard all')
+        click('Talk')
+        message.fill('add those')
+        click('Ask')
+        expect(page.get_by_role('status')).to_contain_text('fresh list')
+        expect(rows).to_have_count(0)
+        toggle.click()
+        ask('Paint tomorrow; Walk Sunday')
+        ask('start over')
+        ask('make these tasks')
+        expect(page.get_by_role('status')).to_contain_text('fresh list')
+        expect(rows).to_have_count(0)
+        ask('Paint tomorrow; Walk Sunday')
+        ask('add those')
+        expect(rows).to_have_count(2)
+        assert (len(prompts),len(writes))==(before[0]+1,before[1])
     # Verify the PWA navigation fallback never consumes the popup callback.
     pwa = browser.new_page(service_workers='allow')
     pwa.context.route('**/*', lambda route: route.continue_() if route.request.url.startswith('http://127.0.0.1:4174/') else route.abort())

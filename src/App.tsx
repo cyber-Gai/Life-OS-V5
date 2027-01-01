@@ -298,7 +298,7 @@ function Home({ session }: { session: Session }) {
         </div>)}
       </section>}
 
-      {import.meta.env.VITE_CALENDAR_ENABLED === 'true' && workspace?.kind==='personal' && owned.some(w=>w.id===ws) && (tab === 'agenda' || tab === 'gai') &&
+      {import.meta.env.VITE_CALENDAR_ENABLED === 'true' && workspace?.kind==='personal' && owned.some(w=>w.id===ws) && tab === 'agenda' &&
         <GoogleCalendar key={'calendar-'+ws} workspace={ws} />}
       {tab==='finance'&&(!canSpend||workspace?.kind!=='personal')&&<section className="life">
         <h1>Money</h1><p>Available only in a personal workspace. Choose Personal in the workspace menu above.</p>
@@ -310,7 +310,13 @@ function Home({ session }: { session: Session }) {
           setBatches(all=>({...all,[ws]:{...all[ws],items:(all[ws]?.items??[]).filter(i=>i.id!==id)}}));
         }} />}
       {tab === 'mail' && workspace && <Mail key={ws} workspace={ws} />}
-      {tab === 'gai' && workspace && loaded===ws && <Gai uid={uid} createReminder={r=>exclusive(async()=>{
+      {tab === 'gai' && workspace && loaded===ws && <Gai reviewTurn={items=>{
+        if(batch.busy||!owned.some(w=>w.id===ws)||wsRef.current!==ws)return false;
+        const fresh=items.filter(i=>!batch.items.some(b=>b.kind==='Task'&&b.title===i.title&&b.day===i.day));
+        if(!fresh.length||batch.items.length+fresh.length>20)return false;
+        change({...batch,items:[...fresh.map(i=>({...i,destination:ws})),...batch.items]});
+        return true;
+      }} uid={uid} createReminder={r=>exclusive(async()=>{
         const [cache,queue]=await Promise.all([loadCache(kv,ws),outbox.list()]);
         if(!current.current||wsRef.current!==ws||!owned.some(w=>w.id===ws)||!recent(kv,ws,Date.now())||
           !canQueue(r,ws,localDay(),cache.tasks,queue))throw Error();

@@ -1,3 +1,4 @@
+import {turnRequest,turnTasks} from './lib/turnTasks';
 import {useTalkViewport} from './useTalkViewport';
 import {enabled,privateTopic} from './lib/talkMode';
 import {reminder,pendingReminders,marker,type Reminder} from './lib/reminder';
@@ -35,10 +36,11 @@ type Turn = { question: string; answer: string };
 // Only text survives in-app navigation. The account-scoped key dies on sign-out.
 const sessionText=new WeakMap<KV,Map<string,Turn[]>>();
 
-export function Gai({ uid,createReminder,createStep,owned,visit,today,complete,openTasks,initialDump, workspace, data, create, kv, children }: AcrossProps & {
+export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today,complete,openTasks,initialDump, workspace, data, create, kv, children }: AcrossProps & {
   uid:string;createReminder:(r:Reminder)=>Promise<void>;
   createStep:(source:Source,payload:Record<string,unknown>)=>Promise<void>;
   today:()=>void; complete?: (row:Task)=>Promise<void>; openTasks:()=>void;
+  reviewTurn:(items:ReturnType<typeof turnTasks>)=>boolean;
   initialDump:boolean; children?:React.ReactNode;
   workspace: Workspace; data: Data; create: Actions['create']; kv: KV;
 }) {
@@ -96,7 +98,10 @@ export function Gai({ uid,createReminder,createStep,owned,visit,today,complete,o
   const localCommand=/^(summary|show my tasks|what(['’]s| is) open[?]?|(?:please +)?(?:add|create) +(?:a +)?(task|goal)\b.*)$/i.test(input.trim());
   const chat=!review&&!intent&&!localCommand&&(!follow||follow==='clarify')?listen(input,response?.cue):undefined;
   const privateRequest=!!noteIntent||!!chat&&!chat.cue;
-  const paid=remote && !!input.trim() && !response?.draft && !chat && !privateTopic(input) && !privateRequest && !follow && !localCommand && !intent && !why && !review;
+  const recentTurn=useRef<{text:string;day:string}>();
+  const convert=turnRequest(input);
+  const resetTurn=/^(?:reset|start over|new topic|never mind|nevermind|forget that list|clear context)[.!]?$/i.test(input.trim());
+  const paid=!convert&&!resetTurn&&remote && !!input.trim() && !response?.draft && !chat && !privateTopic(input) && !privateRequest && !follow && !localCommand && !intent && !why && !review;
   function dismiss(){
     lastAction.current='Review canceled. Nothing queued.';
     show(undefined);pick([]);setResponse({text:lastAction.current});
@@ -137,6 +142,7 @@ export function Gai({ uid,createReminder,createStep,owned,visit,today,complete,o
       focus.current=undefined;lastAction.current='';display(false);setRecap(undefined);
       requestNote(undefined);setTurns(prior.slice(0,-1));
       const last=prior.at(-1);
+      recentTurn.current=undefined;
       setQuestion(last?.question??'');
       setResponse(last?{text:last.answer}:undefined);
       setSol(false);selectMemory(undefined);
@@ -178,6 +184,8 @@ export function Gai({ uid,createReminder,createStep,owned,visit,today,complete,o
     const controller = new AbortController();
     active.current = controller;
     if(question) setTurns(old=>[...old,{question,answer:response?.text??'Preview closed.'}].slice(-19));
+    const previous=recentTurn.current;
+    recentTurn.current=convert||resetTurn||noteIntent||review||intent||localCommand||follow||why||/^(?:hi|hey|hello|thanks|thank you|ok|okay|yes|no|cancel|stop)[.!? ]*$/i.test(input.trim())?undefined:{text:input,day:localDay()};
     setQuestion(noteIntent?'Private memory request':input);
     requestNote(undefined);
     setResponse(undefined);
@@ -190,7 +198,17 @@ export function Gai({ uid,createReminder,createStep,owned,visit,today,complete,o
       const valid=priorFocus&&fresh&&localDay()===priorFocus.day&&unchanged(priorFocus.task,data.tasks,workspace.id);
       if(!why&&follow!=='when'||!valid)focus.current=undefined;
       const requestReminder=reminder(input,localDay());
-      if(requestReminder&&!review){
+      if(convert&&!review){
+        const items=previous&&previous.text===question?turnTasks(previous.text,previous.day):[];
+        if(!items.length)result={chat:true,text:'I don’t have a fresh list in this chat. Send the plans together, then say “add those”.'};
+        else if(!reviewTurn(items))result={chat:true,text:'Check Actions for existing drafts, room in the inbox and workspace access. I didn’t add anything.'};
+        else{
+          result={chat:true,text:'I put your words in Actions for review. Check dates and workspaces, then select just what you want. Nothing saved yet.'};
+          editor.current?.blur();mode(true);setSol(false);selectMemory(undefined);
+          requestAnimationFrame(()=>{const box=room.current?.querySelector<HTMLElement>('.proposal');box?.scrollIntoView({block:'start',behavior:'instant'})});
+        }
+      }else if(resetTurn&&!review)result={chat:true,text:'Let’s start fresh. Existing drafts are still in Actions.'};
+      else if(requestReminder&&!review){
         const day=localDay();
         const open=pendingReminders(data.tasks,workspace.id);
         if(!complete)result={text:'Reconnect in a workspace you own to check follow-ups.'};
