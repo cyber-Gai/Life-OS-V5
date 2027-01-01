@@ -8,7 +8,7 @@ const weekdays='sunday monday tuesday wednesday thursday friday saturday'.split(
 const months='jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
 const stamp=/\b(?:today|tomorrow|sunday|monday|tuesday|wednesday|thursday|friday|saturday|\d{4}-\d\d-\d\d|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2}(?:st|nd|rd|th)?(?:,? \d{4})?)\b/gi;
 
-function unpack(line:string,base:string){
+export function unpack(line:string,base:string){
   const raw={title:line,day:''};
   if(/\b(?:next|every|weekly|monthly|daily|or|except|not|instead|maybe|after|before|last|each)\b/i.test(line))return raw;
   const tokens=line.match(stamp)??[];

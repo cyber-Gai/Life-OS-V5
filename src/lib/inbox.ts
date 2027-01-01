@@ -31,6 +31,7 @@ export type Item = {
   suggested?: boolean;
   fromTalk?: boolean;
   weeklyIdea?: boolean;
+  sourceText?: string;
   chosen: boolean;
 };
 export type Batch = { text: string; items: Item[]; defaultId?: string; busy?: boolean; results?: string[] };

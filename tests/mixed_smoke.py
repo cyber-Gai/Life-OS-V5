@@ -1,0 +1,77 @@
+"""Synthetic transition plans, isolated browser, fake labels only."""
+import os
+from playwright.sync_api import sync_playwright,expect
+from urllib.parse import urlparse
+writes=[]
+calls=[]
+def handle(r):
+    url=urlparse(r.request.url)
+    if url.netloc=='127.0.0.1:4174':return r.continue_()
+    if url.netloc!='fixture.invalid':return r.abort()
+    if url.path.endswith('/ensure_default_workspaces'):
+        return r.fulfill(json=[dict(id=k,name=k.title(),kind=k,owner_id='fixture') for k in ['personal','academic','professional']]+[dict(id='guest',name='Guest',owner_id='different')])
+    if url.path.endswith('/functions/v1/gai'):
+        calls.append(r.request.post_data_json)
+        return r.fulfill(json={'labels':['study','work']})
+    if url.path.endswith('/apply_mutation'):
+        writes.append(r.request.post_data_json)
+        return r.fulfill(json={'status':'applied','version':1})
+    if r.request.method=='GET':return r.fulfill(json=[])
+    raise AssertionError('Unexpected write')
+with sync_playwright() as pw:
+    browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM'))
+    page=browser.new_page(service_workers='block',viewport=dict(width=320,height=780),timezone_id='America/Los_Angeles',color_scheme='dark')
+    page.clock.set_fixed_time('2027-01-01T00:20:00Z')
+    page.set_default_timeout(4500)
+    page.context.route('**/*',handle)
+    page.add_init_script("""localStorage.setItem('sb-fixture-auth-token',JSON.stringify({
+    access_token:'fixture',refresh_token:'fixture',expires_at:Math.floor(Date.now()/1000)+3600,
+    user:{id:'fixture',email:'test@example.invalid'}}))""")
+    page.goto('http://127.0.0.1:4174/')
+    def click(label):page.get_by_role('button',name=label,exact=True).click()
+    click('Talk to Gai')
+    page.once('dialog',lambda d:d.accept())
+    page.get_by_role('switch',name='AI mode').click()
+    text='Campus tutorials resume Friday January 8. Official duties begin Monday January 11. New job starts Monday Jan 4. I visited the registry. Enrollment agreed Monday Jan 4. I explored my options. Payroll account acceptance is uncertain. HR handles retirement documents. I want exercise, drink water and pray on time.'
+    page.get_by_label('Message Gai').fill(text)
+    click('Review locally')
+    review=page.locator('.mixedPlan')
+    expect(review).to_contain_text('Monday 4 Jan')
+    expect(review).to_contain_text('6 tasks and 3 habits')
+    assert not calls and not writes
+    review.locator('summary').click()
+    expect(review).not_to_contain_text('Payroll account')
+    expect(review).not_to_contain_text('retirement documents')
+    review.get_by_label('Campus tutorials',exact=False).check()
+    review.get_by_label('New job',exact=False).check()
+    click('Send selected lines once')
+    expect(review).to_contain_text('Luna labeled')
+    assert len(calls)==1 and set(calls[0])=={'message','workspace','classify','rid'}
+    assert calls[0]['message']=='Campus tutorials resume Friday January 8\nNew job starts Monday Jan 4'
+    click('Review in Actions')
+    rows=page.locator('.proposal')
+    expect(rows).to_have_count(9)
+    assert rows.locator('[aria-label="Item workspace"]').evaluate_all('els=>els.map(e=>e.value)')==['academic']*2+['professional']*4+['personal']*3
+    assert rows.locator('[type=date]').evaluate_all('els=>els.map(e=>e.value)')==['2027-01-08','2027-01-11','2027-01-04','2027-01-04','','']
+    assert not writes
+    expect(rows.locator('input:checked')).to_have_count(0)
+    expect(rows.last.get_by_label('Repeat')).to_have_value('')
+    for width in [320,390,1280]:
+        page.set_viewport_size(dict(width=width,height=780))
+        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    rows.first.get_by_role('checkbox').check()
+    page.once('dialog',lambda d:d.dismiss())
+    click('Confirm Academic · 1')
+    assert not writes
+    page.once('dialog',lambda d:d.accept())
+    click('Confirm Academic · 1')
+    expect(rows).to_have_count(8)
+    page.wait_for_timeout(350)
+    assert len({w['p_op_id'] for w in writes})==1 and all(w['p_workspace_id']=='academic' and w['p_payload']['due']=='2027-01-08' for w in writes)
+    page.get_by_label('Brain dump',exact=True).fill('I already visited the registry. Campus tutorials start Jan 8. My job starts Monday Jan 4. Drink water daily.')
+    click('Review as a plan')
+    expect(rows).to_have_count(11)
+    expect(rows.last.get_by_label('Item workspace')).to_have_value('')
+    assert len(calls)==1
+    browser.close()
+    print('Synthetic mixed review, selected-only labels, dates, destinations, mobile and confirmation passed')

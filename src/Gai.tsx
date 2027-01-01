@@ -1,3 +1,5 @@
+import {MixedReview,type Mixed} from './MixedReview';
+import {clauses,isMixed} from './lib/mixed';
 import {suggestedSpace} from './lib/ownerTalk';
 import {weeklyRequest,weekDraft} from './lib/weekDraft';
 import {ChatContext} from './ChatContext';
@@ -10,7 +12,7 @@ import {AiReview,type SelectedNote} from './AiReview';
 import {memoryRequest,type Request} from './lib/memoryTalk';
 import {listen,type Cue} from './lib/listen';
 import {stepRequest,steps,namedTask,type Source} from './lib/steps';
-type Answer=Reply & {failure?:string;withNote?:boolean;ai?:boolean;reminder?:Reminder;source?:Source;cue?:Cue;chat?:boolean};
+type Answer=Reply & {mixed?:Mixed;failure?:string;withNote?:boolean;ai?:boolean;reminder?:Reminder;source?:Source;cue?:Cue;chat?:boolean};
 import {Recap} from './Recap';
 import {Across} from './Across';
 import {snapshots,recent,followUp,type AcrossProps} from './lib/across';
@@ -149,7 +151,8 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
   const privateText=restricted(input)||(!connection(input)&&privateTopic(input));
   const quickGreeting=/^(?:(?:hi|hey|hello|good morning|good evening)(?:[ ,]+gai)?|just listen|thanks|thank you)[.!? ]*$/i.test(input.trim());
   const weekly=weeklyRequest(input);
-  const paid=!weekly&&!convert&&!resetTurn&&remote && !!input.trim() && !response?.draft && !quickGreeting && !privateText && !privateRequest && !follow && !localCommand && !intent && !why && !review;
+  const mixed=!review&&!convert&&!resetTurn&&isMixed(input);
+  const paid=!mixed&&!weekly&&!convert&&!resetTurn&&remote && !!input.trim() && !response?.draft && !quickGreeting && !privateText && !privateRequest && !follow && !localCommand && !intent && !why && !review;
   function dismiss(){
     lastAction.current='Review canceled. Nothing queued.';
     show(undefined);pick([]);setResponse({text:lastAction.current});
@@ -241,8 +244,8 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
     }
     sentAt.current=cloud||remember?0:Date.now();
     const previous=recentTurn.current;
-    recentTurn.current=weekly||convert||resetTurn||noteIntent||review||intent||localCommand||follow||why||/^(?:hi|hey|hello|thanks|thank you|ok|okay|yes|no|cancel|stop)[.!? ]*$/i.test(input.trim())?undefined:{text:input,day:localDay()};
-    setQuestion(noteIntent?'Private memory request':input);
+    recentTurn.current=mixed||weekly||convert||resetTurn||noteIntent||review||intent||localCommand||follow||why||/^(?:hi|hey|hello|thanks|thank you|ok|okay|yes|no|cancel|stop)[.!? ]*$/i.test(input.trim())?undefined:{text:input,day:localDay()};
+    setQuestion(mixed?'Local brain dump':noteIntent?'Private memory request':input);
     requestNote(undefined);
     setResponse(undefined);
     setPending(true);
@@ -254,7 +257,9 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
       const valid=priorFocus&&fresh&&localDay()===priorFocus.day&&unchanged(priorFocus.task,data.tasks,workspace.id);
       if(!why&&follow!=='when'||!valid)focus.current=undefined;
       const requestReminder=reminder(input,localDay());
-      if((weekly||convert)&&!review){
+      if(mixed){
+        result={chat:true,text:'',mixed:{lines:clauses(input),base:localDay()}};
+      }else if((weekly||convert)&&!review){
         const items=weekly?weekDraft(input,localDay()):previous&&previous.text===question?turnTasks(previous.text,previous.day):[];
         if(!items.length)result={chat:true,text:'I don’t have a fresh list in this chat. Send the plans together, then say “add those”.'};
         else if(!reviewTurn(items))result={chat:true,text:'Check Actions for existing drafts, room in the inbox and workspace access. I didn’t add anything.'};
@@ -486,7 +491,7 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
 
 
   function screenTurn():Turn{
-    const answer=response?.draft?'Preview closed. No action restored.':response?.text??'Preview closed.';
+    const answer=response?.mixed?'Review closed. No drafts restored.':response?.draft?'Preview closed. No action restored.':response?.text??'Preview closed.';
     return {question,answer,at:sentAt.current,cue:response?.cue,shared:!response?.withNote&&!!sentAt.current&&!!complete&&!cloud&&!remember&&
       !!(response?.cue||response?.ai)&&!response?.draft&&!response?.source&&safeLine(question)&&safeLine(answer)};
   }
@@ -566,6 +571,15 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
       {pending && !response && <small>Thinking…</small>}
     <div role="status" className="theirs latest">
       {response && <div>{response.draft?.entity === 'tasks' ? 'Review task' : response.text}
+        {response.mixed&&<MixedReview source={response.mixed} uid={uid} ws={workspace.id} ai={remote}
+          spaces={owned.filter(w=>permitted.includes(w.id))}
+          close={()=>setResponse({chat:true,text:'Dismissed. No changes.'})}
+          accept={(items,text)=>{
+            if(!complete||!reviewTurn(items))return false;
+            setResponse({chat:true,text:text+' Check each workspace in Actions.'});mode(true);
+            requestAnimationFrame(()=>room.current?.querySelector('.proposal')?.scrollIntoView({block:'start',behavior:'instant'}));
+            return true;
+          }}/>}
         {response.source&&!response.draft&&complete&&<div style={{display:'grid',gap:6}}>
           {steps(response.source.task.title).map(title=><button key={title} disabled={busy||pending||!!input} onClick={()=>{
             setSol(false);selectMemory(undefined);
@@ -642,9 +656,17 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
       event.preventDefault();
       void ask();
     }}>
-      <input ref={editor} aria-label="Message Gai" placeholder="Message Gai…" maxLength={200} readOnly={pending || busy || !!response?.draft}
+      <input ref={editor} aria-label="Message Gai" placeholder="Message Gai…" maxLength={5000}
+        onPaste={e=>{
+          const field=e.currentTarget;
+          const pasted=e.clipboardData.getData('text/plain');
+          if(field.readOnly||!/\r|\n/.test(pasted))return;
+          e.preventDefault();
+          field.setRangeText(pasted.replace(/[\r\n]+/g,'; '),field.selectionStart??0,field.selectionEnd??0,'end');
+          setInput(field.value.slice(0,5000));
+        }} readOnly={pending || busy || !!response?.draft}
         style={{ flex: 1, minWidth: 0, padding: 10 }} value={input} onChange={e => setInput(e.target.value)} />
-      <button disabled={pending || busy || !input.trim() || !!response?.draft}>{paid ? memory||sol?'Review AI':'Send to AI' : 'Ask'}</button>
+      <button disabled={pending || busy || !input.trim() || !!response?.draft}>{mixed?'Review locally':paid ? memory||sol?'Review AI':'Send to AI' : 'Ask'}</button>
       {pending && <button type="button" onClick={() => {
         forgetContext();active.current?.abort();
         active.current = undefined;

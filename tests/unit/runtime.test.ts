@@ -185,3 +185,20 @@ it('returns fixed failure categories with no provider details or retry', async()
    }
  }finally{warn.mockRestore()}
 });
+
+it('accepts only bounded labels for explicitly selected lines; no other context or model choice',async()=>{
+ const send=mock(),body={classify:true,message:'Start classes next term\nTry stretching'};
+ for(const edit of [{message:'payroll account'},{message:'calendar meeting'},{context:pair},{memory:id},{sol:true},{message:'journal@example.invalid'}]){
+   expect((await handler(ai,send)(request({...body,...edit}))).status).toBe(400);
+ }
+ expect(send).not.toHaveBeenCalled();
+ const labels=['study','habit'];
+ send.mockResolvedValueOnce(Response.json({id})).mockResolvedValueOnce(Response.json('reserved')).mockResolvedValueOnce(Response.json({
+  status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify({labels})}]}]}));
+ expect(await (await handler(ai,send)(request(body))).json()).toEqual({labels});
+ expect(JSON.parse(String(send.mock.calls[1][1]?.body)).charge).toBe(1280);
+ expect(JSON.parse(String(send.mock.calls[2][1]?.body))).toMatchObject({input:body.message,store:false,model:'gpt-6-luna',text:{format:{strict:true}}});
+ for(const value of [{labels:['study']},{labels,workspace:id},{labels:['study','execute']}]){
+   expect((await handler(ai,mock(),async()=>JSON.stringify(value))(request(body))).status).toBe(502);
+ }
+});

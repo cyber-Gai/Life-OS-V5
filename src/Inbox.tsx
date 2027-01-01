@@ -1,3 +1,4 @@
+import {clauses,isMixed,mixedPlan} from './lib/mixed';
 import {saveThought} from './Thoughts';
 import {Organize} from './Organize';
 import { useState, useRef, useEffect } from 'react';
@@ -152,6 +153,15 @@ export function Inbox({ uid,ws, owned, batch, change, move, data, submit, handof
         >
           Review lines
         </button>
+        {owner&&isMixed(text)&&!/(?:^|\n)\s*(?:task|goal|project|milestone|event|habit|thought|idea|income|expense):/i.test(text)&&
+          <button disabled={busy} onClick={()=>{
+            // No snapshots or private context used. Require a manual destination here.
+            const plan=mixedPlan(clauses(text),localDay(),[]);
+            if(!plan.items.length){say(plan.text);return}
+            if(items.length+plan.items.length>20){say('Split the plan into smaller groups. Actions holds 20 items.');return}
+            change({...batch,text:'',items:[...items,...plan.items]});
+            say(plan.text+' Choose a workspace for each draft.');
+          }}>Review as a plan</button>}
         <small>Local only · clears on reload</small>
       </div>
       {import.meta.env.VITE_GAI_ENABLED==='true'&&owner&&!busy&&<Organize uid={uid} ws={ws} text={text} space={20-items.length} accept={suggestions=>{
@@ -191,6 +201,7 @@ export function Inbox({ uid,ws, owned, batch, change, move, data, submit, handof
             return (
               <section className="proposal" key={i.id} aria-label={'Item ' + (index + 1)}>
                 {i.weeklyIdea?<small>Suggested · Choose dates or habit days. Availability unchecked.</small>:i.fromTalk&&<small>From Talk · Check the wording, date and workspace before selecting.</small>}
+                {i.sourceText&&<details><summary>Original wording</summary><p>{i.sourceText}</p></details>}
                 {i.suggested&&<small>AI suggestion · Check before saving</small>}
                 <div className="inboxActions">
                   <select

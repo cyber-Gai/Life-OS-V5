@@ -323,7 +323,7 @@ function Home({ session }: { session: Session }) {
         if(batch.busy||!owned.some(w=>w.id===ws)||wsRef.current!==ws)return false;
         const fresh=items.filter(i=>!batch.items.some(b=>b.kind===i.kind&&b.title===i.title&&b.day===i.day));
         if(!fresh.length||batch.items.length+fresh.length>20)return false;
-        change({...batch,items:[...fresh.map(i=>({...i,destination:owned.some(w=>w.id===i.destination)?i.destination:ws})),...batch.items]});
+        change({...batch,items:[...fresh.map(i=>({...i,destination:owned.some(w=>w.id===i.destination)?i.destination:i.sourceText?'':ws})),...batch.items]});
         return true;
       }} uid={uid} createReminder={r=>exclusive(async()=>{
         const [cache,queue]=await Promise.all([loadCache(kv,ws),outbox.list()]);
