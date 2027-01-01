@@ -8,6 +8,7 @@ def handle(r):
     url=r.request.url
     if url.startswith('http://127.0.0.1:4174/'):return r.continue_()
     if not url.startswith('https://fixture.invalid/'):return r.abort()
+    if '/auth/v1/logout' in url:return r.fulfill(status=204)
     if url.endswith('/ensure_default_workspaces'):
         return r.fulfill(json=[dict(id='one',name='Personal',kind='personal',owner_id='fixture'),dict(id='two',name='Other'),dict(id='three',name='Study',owner_id='fixture')])
     if '/gai_conversation?' in url:
@@ -148,5 +149,11 @@ with sync_playwright() as pw:
     expect(a.get_by_text('Continue & save across devices')).to_have_count(0)
     ask(a,'Recap')
     expect(recap).to_have_count(0)
+    ask(b,'Remember mornings')
+    expect(b.get_by_label('Time preference')).to_be_visible()
+    b.locator('.profile summary').click()
+    b.get_by_role('button',name='Sign out',exact=True).click()
+    expect(b.get_by_text('Sign in with Google')).to_be_visible()
+    expect(b.get_by_label('Time preference')).to_have_count(0)
     browser.close()
     print('Theme persistence, opt-in, continuation, stale save, no action replay and erase passed')

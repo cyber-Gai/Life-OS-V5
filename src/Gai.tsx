@@ -1,3 +1,4 @@
+import {memoryRequest,type Request} from './lib/memoryTalk';
 import {listen,type Cue} from './lib/listen';
 import {stepRequest,steps,namedTask,type Source} from './lib/steps';
 type Answer=Reply & {source?:Source;cue?:Cue;chat?:boolean};
@@ -24,6 +25,7 @@ import type { Actions } from './views';
 
 import { supabase } from './lib/supabase';
 
+const memoryEnabled=(import.meta.env.VITE_GAI_MEMORY === 'true' || (import.meta.env.PROD && import.meta.env.VITE_GAI_MEMORY === undefined));
 const available = import.meta.env.VITE_GAI_ENABLED === 'true';
 type Turn = { question: string; answer: string };
 
@@ -45,6 +47,8 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
   const [remember, setRemember] = useState(false);
   const [local,choose] = useState<Preference>();
   const confirming = useRef(false);
+  const [request,requestNote]=useState<Request>();
+  const noteIntent=memoryRequest(input);
   const [memory, selectMemory] = useState<string>();
   const [sol,setSol]=useState(false);
   const [remote, setRemote] = useState(false);
@@ -65,7 +69,7 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
   const why=!!question && /^(?:why[?!. ]*$|why (?:can|did|do|not)|how come\b|what do you mean|can you explain (?:that|why))/i.test(input.trim());
   const localCommand=/^(summary|show my tasks|what(['’]s| is) open[?]?|(?:please +)?(?:add|create) +(?:a +)?(task|goal)\b.*)$/i.test(input.trim());
   const chat=!review&&!intent&&!localCommand&&(!follow||follow==='clarify')?listen(input,response?.cue):undefined;
-  const privateRequest=!!chat&&!chat.cue;
+  const privateRequest=!!noteIntent||!!chat&&!chat.cue;
   const paid=remote && !privateRequest && !follow && !localCommand && !intent && !why && !review;
   function dismiss(){
     lastAction.current='Review canceled. Nothing queued.';
@@ -105,7 +109,7 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
       if(error)throw error;
       const prior:Turn[]=row?.turns??[];
       focus.current=undefined;lastAction.current='';display(false);setRecap(undefined);
-      setTurns(prior.slice(0,-1));
+      requestNote(undefined);setTurns(prior.slice(0,-1));
       const last=prior.at(-1);
       setQuestion(last?.question??'');
       setResponse(last?{text:last.answer}:undefined);
@@ -130,7 +134,7 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
     setBusy(true);
     try{
       await saveCloud();
-      setCloud(undefined);setTurns([]);focus.current=undefined;lastAction.current='';display(false);setRecap(undefined);setQuestion('');setResponse(undefined);notify('Saved chat erased.');
+      requestNote(undefined);setCloud(undefined);setTurns([]);focus.current=undefined;lastAction.current='';display(false);setRecap(undefined);setQuestion('');setResponse(undefined);notify('Saved chat erased.');
     }catch{setCloud(undefined);notify('Erase unconfirmed. Reload saved chat before retrying.')}
     finally{setBusy(false)}
   }
@@ -140,7 +144,8 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
     const controller = new AbortController();
     active.current = controller;
     if(question) setTurns(old=>[...old,{question,answer:response?.text??'Preview closed.'}].slice(-19));
-    setQuestion(input);
+    setQuestion(noteIntent?'Private memory request':input);
+    requestNote(undefined);
     setResponse(undefined);
     setPending(true);
     try {
@@ -150,7 +155,16 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
       const fresh=!!complete&&navigator.onLine&&recent(kv,workspace.id,Date.now());
       const valid=priorFocus&&fresh&&localDay()===priorFocus.day&&unchanged(priorFocus.task,data.tasks,workspace.id);
       if(!why&&follow!=='when'||!valid)focus.current=undefined;
-      if(chat&&!paid){
+      if(noteIntent){
+        result={chat:true,text:review?'Finish or cancel the open review first.':
+          noteIntent.kind==='clarify'?'I haven’t changed your note. I can review a simple preference like “Remember I study best in mornings”. For anything else, open Memory and choose what to save.':
+          !memoryEnabled||!complete?'I can only review memory in a verified workspace you own.':
+          'Review your private note in Memory. Nothing changes without confirmation.'};
+        if(complete&&memoryEnabled&&!review&&noteIntent.kind!=='clarify'){
+          requestNote(noteIntent);
+          if(tools.current)tools.current.open=true;
+        }
+      }else if(chat&&!paid){
         result=chat;
       }else if(follow==='steps'&&!review){
         const request=stepRequest(input);
@@ -326,20 +340,20 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
     return ()=>{view?.removeEventListener('scroll',resize);view?.removeEventListener('resize',resize);window.removeEventListener('resize',resize)};
   },[dump]);
   useEffect(()=>{
-    if(!dump && stream.current) stream.current.scrollTop=tools.current?.open && !question?0:stream.current.scrollHeight;
+    if(!dump && stream.current) stream.current.scrollTop=tools.current?.open && (!question||request)?0:stream.current.scrollHeight;
   },[question,response,dump,recap]);
   return <section ref={room} className="gai chatRoom">
     <header className="gaiIntro"><Owl/><h1>Gai</h1>
       <button disabled={busy||pending||!!review||!!response?.draft} onClick={today}>Today</button>
-      <button title="Ask Gai" aria-pressed={!dump} onClick={()=>{mode(false);if(tools.current)tools.current.open=false}}>Talk</button>
+      <button title="Ask Gai" aria-pressed={!dump} onClick={()=>{requestNote(undefined);mode(false);if(tools.current)tools.current.open=false}}>Talk</button>
       <button onClick={()=>{mode(false);if(tools.current)tools.current.open=true;requestAnimationFrame(()=>{if(stream.current)stream.current.scrollTop=0})}}>Memory</button>
-      <button title="Brain dump" aria-pressed={dump} disabled={!!review||pending||busy||!!response?.draft} onClick={()=>{mode(true);setRemote(false);setSol(false);selectMemory(undefined)}}>Actions</button>
+      <button title="Brain dump" aria-pressed={dump} disabled={!!review||pending||busy||!!response?.draft} onClick={()=>{requestNote(undefined);mode(true);setRemote(false);setSol(false);selectMemory(undefined)}}>Actions</button>
     </header>
     <div className="thread" hidden={!dump}>{children}</div>
     <div className="thread" aria-label="Conversation" role="region" tabIndex={0} hidden={dump} ref={stream}>
       <details ref={tools} className="tools"><summary>Daily plan · Memory · History</summary>
-    {(import.meta.env.VITE_GAI_MEMORY === 'true' || (import.meta.env.PROD && import.meta.env.VITE_GAI_MEMORY === undefined)) &&
-      <Memory local={local} choose={choose} workspace={workspace.id} remote={remote} selected={memory} select={selectMemory} pending={pending} />}
+    {memoryEnabled && complete &&
+      <Memory request={request} name={workspace.name} close={()=>{requestNote(undefined);if(tools.current)tools.current.open=false}} local={local} choose={choose} workspace={workspace.id} remote={remote} selected={memory} select={selectMemory} pending={pending} />}
     <Planner local={local} data={data} workspace={workspace.id} />
     {import.meta.env.VITE_SEARCH_ENABLED === "true" && <WebSearch workspace={workspace.id} />}
     {canSync && <section className="syncChat"><h3>Private chat · {workspace.name}</h3>
@@ -436,8 +450,8 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
     <div hidden={dump} className="composer"  onMouseDown={e=>{
       if(document.activeElement===editor.current && (e.target as Element).closest('label')) e.preventDefault();
     }}>
-      {chat&&!paid&&<small>Local conversation · Not saved</small>}
-      {available && !chat && (follow || localCommand || intent || why || review) && <small>Local review · No AI charge{follow||why?' · Not saved':''}</small>}
+      {(chat||noteIntent)&&!paid&&<small>Local conversation · Not saved</small>}
+      {available && !chat && !noteIntent && (follow || localCommand || intent || why || review) && <small>Local review · No AI charge{follow||why?' · Not saved':''}</small>}
       {paid && <small>Paid · $3 monthly cap · Sends only this message{memory?' and selected note':''}</small>}
     {available && <label><input type="checkbox" disabled={privateRequest || !!follow || localCommand || !!intent || why || !!review || pending || busy || !!response?.draft}
       checked={paid} onChange={e => { setSol(false); choose(undefined); selectMemory(undefined); setRemote(e.target.checked); }} /> Use AI once · paid</label>}

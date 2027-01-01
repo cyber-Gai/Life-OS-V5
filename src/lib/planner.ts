@@ -33,7 +33,7 @@ export type Preference = Exclude<keyof typeof windows,'daytime'>;
 
 // Only a standalone preference is meaningful. Never interpret a note as a command.
 export function preference(note:string):Preference|undefined {
-  return /^(?:prefer )?(morning|afternoon|evening)s?\.?$/i.exec(note.trim())?.[1].toLowerCase() as Preference|undefined;
+  return /^(?:prefer |i (?:study|work|focus) best in )?(morning|afternoon|evening)s?\.?$/i.exec(note.trim())?.[1].toLowerCase() as Preference|undefined;
 }
 
 export function focusSlot(data:Data, workspace:string, now:number, zone:string, prefer?:Preference) {

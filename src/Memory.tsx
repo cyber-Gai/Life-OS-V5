@@ -1,10 +1,12 @@
+import {reviewNote,type Request} from './lib/memoryTalk';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from './lib/supabase';
 
 import { preference, type Preference } from './lib/planner';
 
 type Note = { revision: string; note: string | null };
-export function Memory({ workspace, remote, selected, select, pending, local, choose }: {
+export function Memory({ request,name,close,workspace, remote, selected, select, pending, local, choose }: {
+  request?:Request;name:string;close:()=>void;
   local?:Preference; choose:(value?:Preference)=>void; workspace: string; remote: boolean; selected?: string; select: (revision?: string) => void; pending: boolean;
 }) {
   const [opened,setOpened] = useState(false);
@@ -12,6 +14,11 @@ export function Memory({ workspace, remote, selected, select, pending, local, ch
   const [draft, setDraft] = useState('');
   const [ready, setReady] = useState(false);
   const [status, setStatus] = useState('');
+  const [reviewed,bind]=useState<Request>();
+  const [proposal,edit]=useState('');
+  const [blocked,block]=useState(false);
+  const [submitted,submit]=useState(false);
+  const reviewing=useRef(false);
   const sequence = useRef(0);
 
   const load = useCallback(async () => {
@@ -45,6 +52,25 @@ export function Memory({ workspace, remote, selected, select, pending, local, ch
     };
   }, [load,opened]);
 
+  useEffect(()=>{
+    if(!request)return;
+    bind(request);submit(false);
+    edit(request.kind==='add'?request.note:'');
+    const dirty=draft!==(saved?.note??'');
+    block(dirty);
+    if(!dirty){
+      if(opened)void load();else setOpened(true);
+    }
+    // Only the explicit request starts a review. Reloads never rebase a draft.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[request]);
+  useEffect(()=>{
+    if(!request)return;
+    const interrupt=()=>block(true);
+    window.addEventListener('offline',interrupt);
+    return ()=>window.removeEventListener('offline',interrupt);
+  },[request]);
+
   async function save(content: string | null) {
     if (!ready || !navigator.onLine || pending) return;
     const ticket = ++sequence.current;
@@ -62,6 +88,30 @@ export function Memory({ workspace, remote, selected, select, pending, local, ch
     if(sequence.current===ticket+1) setStatus(previous=>previous || (content===null?'Memory deleted.':'Memory saved.'));
   }
 
+  if(request){
+    const preview=reviewNote(request,saved?.note??null);
+    async function commit(value:string|null){
+      if(reviewing.current||submitted||!navigator.onLine||!ready||pending)return;
+      reviewing.current=true;submit(true);
+      try{await save(value)}finally{reviewing.current=false}
+    }
+    return <section className="memory" aria-label="Private memory review">
+      <strong>Private memory · {name}</strong>
+      {blocked?<p>Review paused. Check your connection and any unfinished edits in Memory before asking again.</p>:
+        reviewed===request&&ready&&<>
+          {!submitted&&<p>{preview.text}</p>}
+          {saved?.note&&<blockquote style={{overflowWrap:'anywhere',whiteSpace:'pre-wrap'}}>{saved.note}</blockquote>}
+          {!submitted&&preview.add&&<>
+            <label>Time preference <input maxLength={100} value={proposal} onChange={e=>edit(e.target.value)} /></label>
+            {!preference(proposal)&&<p>Try “I study best in mornings” or “Prefer evenings”.</p>}
+            <button disabled={pending||!preference(proposal)} onClick={()=>void commit(proposal.trim())}>Confirm save across devices</button>
+          </>}
+          {!submitted&&preview.remove&&<button disabled={pending} onClick={()=>void commit(null)}>Confirm removal across devices</button>}
+        </>}
+      <p aria-live="polite">{status}</p>
+      <button disabled={submitted&&!ready&&status==='Saving…'} onClick={close}>{submitted||request.kind==='show'?'Close review':'Cancel review'}</button>
+    </section>
+  }
   const period = ready && saved?.note && saved.note===draft ? preference(saved.note) : undefined;
   return <>
     <details className="memory" onToggle={e=>{if(e.currentTarget.open) setOpened(true)}}>
