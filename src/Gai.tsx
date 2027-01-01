@@ -1,3 +1,4 @@
+import {weeklyRequest,weekDraft} from './lib/weekDraft';
 import {ChatContext} from './ChatContext';
 import {connection,restricted,safeLine,validLines,type Line} from '../supabase/functions/_shared/talk';
 import {turnRequest,turnTasks} from './lib/turnTasks';
@@ -8,7 +9,7 @@ import {AiReview,type SelectedNote} from './AiReview';
 import {memoryRequest,type Request} from './lib/memoryTalk';
 import {listen,type Cue} from './lib/listen';
 import {stepRequest,steps,namedTask,type Source} from './lib/steps';
-type Answer=Reply & {ai?:boolean;reminder?:Reminder;source?:Source;cue?:Cue;chat?:boolean};
+type Answer=Reply & {failure?:string;ai?:boolean;reminder?:Reminder;source?:Source;cue?:Cue;chat?:boolean};
 import {Recap} from './Recap';
 import {Across} from './Across';
 import {snapshots,recent,followUp,type AcrossProps} from './lib/across';
@@ -123,7 +124,8 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
   const resetTurn=/^(?:reset|start over|new topic|never mind|nevermind|forget that list|clear context)[.!]?$/i.test(input.trim());
   const privateText=restricted(input)||(!connection(input)&&privateTopic(input));
   const quickGreeting=/^(?:(?:hi|hey|hello|good morning|good evening)(?:[ ,]+gai)?|just listen|thanks|thank you)[.!? ]*$/i.test(input.trim());
-  const paid=!convert&&!resetTurn&&remote && !!input.trim() && !response?.draft && !quickGreeting && !privateText && !privateRequest && !follow && !localCommand && !intent && !why && !review;
+  const weekly=weeklyRequest(input);
+  const paid=!weekly&&!convert&&!resetTurn&&remote && !!input.trim() && !response?.draft && !quickGreeting && !privateText && !privateRequest && !follow && !localCommand && !intent && !why && !review;
   function dismiss(){
     lastAction.current='Review canceled. Nothing queued.';
     show(undefined);pick([]);setResponse({text:lastAction.current});
@@ -211,7 +213,7 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
     active.current = controller;
     if(question) setTurns(old=>[...old,{question,answer:response?.text??'Preview closed.'}].slice(-19));
     const previous=recentTurn.current;
-    recentTurn.current=convert||resetTurn||noteIntent||review||intent||localCommand||follow||why||/^(?:hi|hey|hello|thanks|thank you|ok|okay|yes|no|cancel|stop)[.!? ]*$/i.test(input.trim())?undefined:{text:input,day:localDay()};
+    recentTurn.current=weekly||convert||resetTurn||noteIntent||review||intent||localCommand||follow||why||/^(?:hi|hey|hello|thanks|thank you|ok|okay|yes|no|cancel|stop)[.!? ]*$/i.test(input.trim())?undefined:{text:input,day:localDay()};
     setQuestion(noteIntent?'Private memory request':input);
     requestNote(undefined);
     setResponse(undefined);
@@ -224,12 +226,12 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
       const valid=priorFocus&&fresh&&localDay()===priorFocus.day&&unchanged(priorFocus.task,data.tasks,workspace.id);
       if(!why&&follow!=='when'||!valid)focus.current=undefined;
       const requestReminder=reminder(input,localDay());
-      if(convert&&!review){
-        const items=previous&&previous.text===question?turnTasks(previous.text,previous.day):[];
+      if((weekly||convert)&&!review){
+        const items=weekly?weekDraft(input,localDay()):previous&&previous.text===question?turnTasks(previous.text,previous.day):[];
         if(!items.length)result={chat:true,text:'I don’t have a fresh list in this chat. Send the plans together, then say “add those”.'};
         else if(!reviewTurn(items))result={chat:true,text:'Check Actions for existing drafts, room in the inbox and workspace access. I didn’t add anything.'};
         else{
-          result={chat:true,text:'I put your words in Actions for review. Check dates and workspaces, then select just what you want. Nothing saved yet.'};
+          result={chat:true,text:weekly?'I drafted a week starting today in Actions. Your stated times stay in task titles. Choose habit days and check dates before saving.': 'I put your words in Actions for review. Check dates and workspaces, then select just what you want. Nothing saved yet.'};
           editor.current?.blur();mode(true);setSol(false);selectMemory(undefined);
           requestAnimationFrame(()=>{const box=room.current?.querySelector<HTMLElement>('.proposal');box?.scrollIntoView({block:'start',behavior:'instant'})});
         }
@@ -319,6 +321,8 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
         result={text:!complete?'Reconnect to verify this workspace.':!fresh?'I haven’t verified this list recently. Reconnect and check Today before picking a task.':
           (next?'Let’s take one thing at a time. I’d start here in '+workspace.name+' · '+next.title+' ('+(next.due??'undated')+', '+next.priority+')':'I don’t see a due or undated task here. Want to get an idea out of your head? Try Brain dump.')+
           (local?' Your selected '+local+' preference is in the daily plan.':'')+(next?' Ask “When?” for a possible time.':'')};
+      }else if(why&&response?.failure){
+        result={chat:true,text:response.failure+' I didn’t retry or switch models. Nothing was added. You can ask for a weekly schedule as tasks locally.'};
       }else if(why){
         const reason=review ? 'I need your selection and confirmation before changing any task. The list uses the local snapshot for '+workspace.name+'.' :
           priorFocus&&!valid?'That suggestion needs a fresh task check. Open Today first.':
@@ -354,10 +358,23 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
         });
         if(error?.context?.status===429){
           forgetContext();
-          setResponse({text:'The request or spending limit has been reached. Nothing retried. You can still use local chat.'});
+          setResponse({failure:'The request was blocked by the request or spending limit.',text:'The request or spending limit has been reached. Nothing retried. You can still use local chat.'});
           return;
         }
-        if (error || typeof answer?.text !== 'string') throw Error();
+        if(error){
+          const code=await error.context?.json?.().catch(()=>null);
+          const reason=code?.category==='incomplete'?'The model stopped before finishing the answer.':
+            code?.category==='format'?'The reply failed the safety and format checks.':
+            code?.category==='timeout'?'The request exceeded the time limit.':
+            code?.category==='provider'?'The provider rejected the request.':
+            code?.category==='refusal'?'The model declined the request.':
+            error.context?.status===413?'The conversation exceeded the input limit.':
+            error.context?.status===401?'Your session needs to be refreshed.':
+            'I couldn’t verify a usable reply from the AI service.';
+          if(!controller.signal.aborted)setResponse({failure:reason,text:(sol?'Sol':'Luna')+' · '+reason+' Nothing retried. A sent request may count toward the limit.'});
+          return;
+        }
+        if(typeof answer?.text !== 'string')throw Error();
         const draft = answer.draft;
         if (draft && (!['tasks','goals'].includes(draft.entity) || typeof draft.title !== 'string'
             || !draft.title.trim() || draft.title.length > 160)) throw Error();
@@ -380,7 +397,7 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
       setInput('');
     } catch {
       if(!controller.signal.aborted)forgetContext();
-      if (!controller.signal.aborted) setResponse({ text: 'AI unavailable. A sent request may count toward the limit. Nothing retried.' });
+      if (!controller.signal.aborted) setResponse({failure:'The connection or reply could not be verified.',text:'I couldn’t verify the reply. A sent request may count toward the limit. Nothing retried.'});
     } finally {
       if (active.current === controller) {
         active.current = undefined;

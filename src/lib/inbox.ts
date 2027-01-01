@@ -30,6 +30,7 @@ export type Item = {
   destination?: string;
   suggested?: boolean;
   fromTalk?: boolean;
+  weeklyIdea?: boolean;
   chosen: boolean;
 };
 export type Batch = { text: string; items: Item[]; defaultId?: string; busy?: boolean; results?: string[] };

@@ -176,7 +176,7 @@ export function Inbox({ uid,ws, owned, batch, change, move, data, submit, handof
             const links = i.kind === 'Project' ? data.goals : data.projects;
             return (
               <section className="proposal" key={i.id} aria-label={'Item ' + (index + 1)}>
-                {i.fromTalk&&<small>From Talk · Check the wording, date and workspace before selecting.</small>}
+                {i.weeklyIdea?<small>Suggested · Choose dates or habit days. Availability unchecked.</small>:i.fromTalk&&<small>From Talk · Check the wording, date and workspace before selecting.</small>}
                 {i.suggested&&<small>AI suggestion · Check before saving</small>}
                 <div className="inboxActions">
                   <select

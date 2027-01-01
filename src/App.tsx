@@ -312,7 +312,7 @@ function Home({ session }: { session: Session }) {
       {tab === 'mail' && workspace && <Mail key={ws} workspace={ws} />}
       {tab === 'gai' && workspace && loaded===ws && <Gai reviewTurn={items=>{
         if(batch.busy||!owned.some(w=>w.id===ws)||wsRef.current!==ws)return false;
-        const fresh=items.filter(i=>!batch.items.some(b=>b.kind==='Task'&&b.title===i.title&&b.day===i.day));
+        const fresh=items.filter(i=>!batch.items.some(b=>b.kind===i.kind&&b.title===i.title&&b.day===i.day));
         if(!fresh.length||batch.items.length+fresh.length>20)return false;
         change({...batch,items:[...fresh.map(i=>({...i,destination:ws})),...batch.items]});
         return true;

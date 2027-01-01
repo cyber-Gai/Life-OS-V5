@@ -25,6 +25,9 @@ export function parseReply(raw: string) {
 export function cost(sol:boolean, output:number) {
   return Math.ceil((8192*(sol?2500:125) + output*(sol?10000:500))/1000);
 }
+class Failure extends Error {
+  constructor(readonly category:'provider'|'incomplete'|'refusal'|'format',readonly status=0){super(category)}
+}
 export function responsesProvider(env: Env, send: typeof fetch): Generate {
   return async (prompt,tokens,signal,sol,organize,context) => {
     const res=await send('https://api.openai.com/v1/responses',{
@@ -33,13 +36,15 @@ export function responsesProvider(env: Env, send: typeof fetch): Generate {
       body:JSON.stringify({model:sol?'gpt-6.2-sol':'gpt-6-luna',store:false,service_tier:'default',
         max_output_tokens:tokens,input:context?[...context,{role:"user",content:prompt}]:prompt,instructions:organize?organizerInstructions:instructions,...(organize?{text:{format:organizerFormat}}:{})}),
     });
-    if(!res.ok)throw Error();
+    if(!res.ok)throw new Failure('provider',res.status);
     const body=await res.json();
-    if(body.status!=='completed'||!Array.isArray(body.output))throw Error();
+    if(body.status==='incomplete')throw new Failure('incomplete');
+    if(body.status!=='completed'||!Array.isArray(body.output))throw new Failure('format');
     const messages=body.output.filter((v:{type:string})=>v.type!=='reasoning');
     const parts=messages[0]?.content;
+    if(parts?.[0]?.type==='refusal')throw new Failure('refusal');
     if(messages.length!==1||messages[0].type!=='message'||parts?.length!==1||
-      parts[0].type!=='output_text'||typeof parts[0].text!=='string')throw Error();
+      parts[0].type!=='output_text'||typeof parts[0].text!=='string')throw new Failure('format');
     return parts[0].text;
   };
 }
@@ -116,7 +121,13 @@ export function handler(env: Env, send = fetch, generate = responsesProvider(env
       signal.throwIfAborted();
       const raw = await generate(prompt, output, signal,body.sol===true,organize,body.context);
       signal.throwIfAborted();
-      return respond(200, organize?verified(JSON.parse(raw),body.message,body.finance):parseReply(raw));
-    } catch { return respond(502); }
+      try{return respond(200, organize?verified(JSON.parse(raw),body.message,body.finance):parseReply(raw))}
+      catch{throw new Failure('format')}
+    } catch(error) {
+      if(req.signal.aborted)return respond(502);
+      const category=signal.reason?.name==='TimeoutError'?'timeout':error instanceof Failure?error.category:'unavailable';
+      console.warn(body.sol?'sol':'luna',category,error instanceof Failure?error.status:0);
+      return respond(502,{category});
+    }
   };
 }

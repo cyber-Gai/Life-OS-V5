@@ -165,3 +165,23 @@ it('rejects mixed modes, unsafe context and total size before reservation',async
  expect((await handler(env,send)(request({context:[...pair,...pair,...pair]}))).status).toBe(413);
  expect(send).not.toHaveBeenCalled();
 });
+
+it('returns fixed failure categories with no provider details or retry', async()=>{
+ const warn=vi.spyOn(console,'warn').mockImplementation(()=>{});
+ try{
+   for(const [category,response] of [
+     ['provider',new Response('sensitive',{status:403})],
+     ['incomplete',Response.json({status:'incomplete'})],
+     ['format',Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text:'sensitive'}]}]})],
+     ['refusal',Response.json({status:'completed',output:[{type:'message',content:[{type:'refusal',refusal:'sensitive'}]}]})]
+   ] as const){
+     const send=mock();
+     send.mockResolvedValueOnce(Response.json({id})).mockResolvedValueOnce(Response.json('reserved')).mockResolvedValueOnce(response);
+     const result=await handler(ai,send)(request());
+     expect(result.status).toBe(502);
+     expect(await result.json()).toEqual({category});
+     expect(warn).toHaveBeenLastCalledWith('luna',category,category==='provider'?403:0);
+     expect(send).toHaveBeenCalledTimes(3);
+   }
+ }finally{warn.mockRestore()}
+});
