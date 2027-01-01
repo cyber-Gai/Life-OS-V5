@@ -5,10 +5,20 @@ import {alarm,allowed} from '../supabase/functions/push/policy';
 export function PushPilot({uid}:{uid:string}){
  const [time,set]=useState(''),[message,say]=useState(''),[busy,lock]=useState(false);
  const [ready,mark]=useState(false);
+ const [used,usedTest]=useState(false);
+ function existing(state:string,test:boolean){
+  if(!['pending','processed','expired'].includes(state))return false;
+  if(test)usedTest(true);
+  say((test?'Test':'Reminder')+({pending:' already queued.',processed:' already processed. Check your iPhone for delivery.',expired:' expired before processing.'} as Record<string,string>)[state]+' No duplicate queued.');
+  return true;
+ }
  async function check(){
   try{
    if((await supabase.auth.getSession()).data.session?.user.id!==uid)throw Error();
-   if((await supabase.functions.invoke('push',{body:{action:'ready'}})).error)throw Error();
+   const {data,error}=await supabase.functions.invoke('push',{body:{action:'ready'}});
+   if(error)throw Error();
+   mark(true);usedTest(false);
+   if(existing(data?.state,true))return;
    mark(true);say('Ready. Enable only on your own installed iPhone.');
   }catch{say('Pilot unavailable or disabled. No permission requested.')}
  }
@@ -28,18 +38,20 @@ export function PushPilot({uid}:{uid:string}){
    const pm=(await navigator.serviceWorker.ready).pushManager;
    const sub=await pm.getSubscription()??(action==='enable'?await pm.subscribe({userVisibleOnly:true,applicationServerKey:import.meta.env.VITE_PUSH_PUBLIC}):null);
    if(!sub||!allowed(sub.endpoint))return say('An enabled Apple push subscription is required.');
-   const {error}=await supabase.functions.invoke('push',{body:{action,endpoint:sub.endpoint,when}});
+   const {data,error}=await supabase.functions.invoke('push',{body:{action,endpoint:sub.endpoint,when}});
    if(error)throw Error();
-   if(action==='disable')await sub.unsubscribe();
+   if(action==='confirm'&&existing(data?.state,when==='test'))return;
+   if(when==='test')usedTest(true);
+   if(action==='disable'){await sub.unsubscribe();usedTest(false)}
    say(action==='enable'?'Enabled on this iPhone.':action==='disable'?'Disabled.':'Queued once. Delivery may be delayed or missed.');
-  }catch{say('Could not confirm. Check your connection, device or an existing reminder.')}
+  }catch{say('Status unknown. Check availability before trying again.')}
   finally{running.current=false;lock(false)}
  }
  return <details><summary>iPhone reminders · pilot</summary>
   <p>One installed device. Apple receives a push signal. The lock screen shows “Time to check in.” Delivery depends on connectivity and Focus. Disable before sharing your device.</p>
    {!ready&&<button onClick={check}>Check availability</button>}
   <fieldset disabled={busy||!ready}><button onClick={()=>run('enable')}>Enable on this iPhone</button>
-   <button onClick={()=>run('confirm','test')}>Test once</button>
+   <button disabled={used} onClick={()=>run('confirm','test')}>Test once</button>
    <label>Ghana time<input type="datetime-local" value={time} onChange={e=>set(e.target.value)}/></label>
    <button onClick={()=>run('confirm',time)}>Review reminder</button>
    <button onClick={()=>run('disable')}>Disable and cancel pending</button></fieldset>

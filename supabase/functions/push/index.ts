@@ -43,7 +43,13 @@ Deno.serve(async req=>{
   const token=req.headers.get('authorization')?.match(/^Bearer (.+)$/i)?.[1];
   if(!token||(await db.auth.getUser(token)).data.user?.id!==owner)return reply(403);
   const {action,endpoint,when}=await req.json();
-  if(action==='ready')return reply(200);
+  async function status(slot:string){
+   const {data,error}=await db.from('push_alarm').select('due,claimed').eq('owner_id',owner).eq('slot',slot).maybeSingle();
+   if(error)return reply(503);
+   const state=!data?'unused':data.claimed?'processed':Date.parse(data.due)<Date.now()-300000?'expired':'pending';
+   return new Response(JSON.stringify({state}),{headers:{...headers,'Content-Type':'application/json'}});
+  }
+  if(action==='ready')return status('test');
   if(!allowed(endpoint))return reply(400);
   if(action==='enable'){
    const {error}=await db.from('push_device').upsert({owner_id:owner,endpoint},{ignoreDuplicates:true});
@@ -60,6 +66,7 @@ Deno.serve(async req=>{
   const slot=alarm(when,Date.now());
   if(action!=='confirm'||!slot)return reply(400);
   const {error}=await db.from('push_alarm').insert({owner_id:owner,endpoint,...slot});
-  return reply(error?409:200);
+  if(error?.code==='23505')return status(slot.slot);
+  return reply(error?503:200);
  }catch{return reply(400)}
 });
