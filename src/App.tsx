@@ -1,3 +1,4 @@
+import {preferredSpace} from './lib/ownerTalk';
 import {canQueue,marker} from './lib/reminder';
 import {safeStep} from './lib/steps';
 import {localDay} from './lib/planner';
@@ -79,6 +80,11 @@ function Home({ session }: { session: Session }) {
   const [batches,setBatches]=useState<Record<string,Batch>>({});
   const [payment,passDraft]=useState<MoneyDraft>();
   const [ws, setWs] = useState('');
+  function chooseWorkspace(id:string){
+    if(!workspaces.some(w=>w.id===id))return;
+    setWs(id);
+    void kv.set('last-workspace',id).catch(()=>setNote('Workspace preference could not be saved on this device.'));
+  }
   const [tab, setTab] = useState<'goals' | 'tasks' | 'agenda' | 'life' | 'finance' | 'mail' | 'gai'>(agendaEnabled ? 'agenda' : 'goals');
   const [homeVisit,setHomeVisit] = useState(0);
   const [mobile,setMobile] = useState(() => matchMedia('(max-width: 920px)').matches);
@@ -153,9 +159,9 @@ function Home({ session }: { session: Session }) {
 
   useEffect(() => {
     (async () => {
-      const cached = await loadWorkspaces(kv);
+      const [cached,last] = await Promise.all([loadWorkspaces(kv),kv.get<string>('last-workspace').catch(()=>undefined)]);
       if (!current.current) return;
-      if (cached.length) { setWorkspaces(cached); setWs(w => w || cached[0].id); }
+      if (cached.length) { setWorkspaces(cached); setWs(w => w || preferredSpace(cached,last)); }
       if (!navigator.onLine) return;
       const { data: list } = await supabase.rpc('ensure_default_workspaces');
       if (list && current.current) {
@@ -163,7 +169,7 @@ function Home({ session }: { session: Session }) {
         await saveWorkspaces(kv, allowed);
         setOwned(list.filter((w: Workspace & {owner_id?:string})=>w.owner_id===uid));
         setWorkspaces(allowed);
-        setWs(w => allowed.some(item => item.id === w) ? w : allowed[0]?.id ?? '');
+        setWs(w => allowed.some(item => item.id === w) ? w : preferredSpace(allowed,last));
       }
     })();
   }, [kv]);
@@ -206,7 +212,7 @@ function Home({ session }: { session: Session }) {
 
   function visit(id:string,goals:boolean){
     if(!owned.some(w=>w.id===ws)||!owned.some(w=>w.id===id))return;
-    setWs(id);
+    chooseWorkspace(id);
     navigate(goals?'goals':'agenda');
   }
 
@@ -231,7 +237,7 @@ function Home({ session }: { session: Session }) {
           <Owl/><span>Life OS</span>Today
         </button> : <div className="brand"><Owl/>Life OS</div>}
         <label className="switch"><Icon name="layers"/>
-          <select aria-label="Workspace" value={ws} onChange={e => {passDraft(undefined); if(tab==='finance') navigate(agendaEnabled?'agenda':'goals'); setWs(e.target.value)}}>
+          <select aria-label="Workspace" value={ws} onChange={e => {passDraft(undefined); if(tab==='finance') navigate(agendaEnabled?'agenda':'goals'); chooseWorkspace(e.target.value)}}>
             {workspaces.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
           </select><Icon name="down"/>
         </label>
@@ -302,7 +308,7 @@ function Home({ session }: { session: Session }) {
         <GoogleCalendar key={'calendar-'+ws} workspace={ws} />}
       {tab==='finance'&&(!canSpend||workspace?.kind!=='personal')&&<section className="life">
         <h1>Money</h1><p>Available only in a personal workspace. Choose Personal in the workspace menu above.</p>
-        {canSpend&&owned.filter(w=>w.kind==='personal').map(w=><button key={w.id} onClick={()=>setWs(w.id)}>Switch to {w.name}</button>)}
+        {canSpend&&owned.filter(w=>w.kind==='personal').map(w=><button key={w.id} onClick={()=>chooseWorkspace(w.id)}>Switch to {w.name}</button>)}
       </section>}
       {tab==='finance' && import.meta.env.VITE_FINANCE==='true' && workspace?.kind==='personal' &&
         <Finance key={ws} ws={ws} uid={uid} draft={payment} finish={(id)=>{
@@ -314,7 +320,7 @@ function Home({ session }: { session: Session }) {
         if(batch.busy||!owned.some(w=>w.id===ws)||wsRef.current!==ws)return false;
         const fresh=items.filter(i=>!batch.items.some(b=>b.kind===i.kind&&b.title===i.title&&b.day===i.day));
         if(!fresh.length||batch.items.length+fresh.length>20)return false;
-        change({...batch,items:[...fresh.map(i=>({...i,destination:ws})),...batch.items]});
+        change({...batch,items:[...fresh.map(i=>({...i,destination:owned.some(w=>w.id===i.destination)?i.destination:ws})),...batch.items]});
         return true;
       }} uid={uid} createReminder={r=>exclusive(async()=>{
         const [cache,queue]=await Promise.all([loadCache(kv,ws),outbox.list()]);
@@ -339,7 +345,7 @@ function Home({ session }: { session: Session }) {
           if(!item||dest.busy||batch.busy||!owned.some(w=>w.id===ws))return;
           if(dest.items.length>=20){alert('Review the destination inbox first. Maximum 20 items.');return}
           setBatches(all=>({...all,[ws]:{...batch,items:batch.items.filter(i=>i.id!==id)},[next]:{...dest,items:[...dest.items,{...item,destination:next,chosen:false,link:''}]}}));
-          setWs(next);
+          chooseWorkspace(next);
         }} submit={(workspaceId,entityId,entity,payload)=>{
           if(!current.current||wsRef.current!==ws||!owned.some(w=>w.id===ws)||!owned.some(w=>w.id===workspaceId)) throw Error();
           return engine.submit({workspaceId,entityId,entity,kind:'create',payload,baseVersion:null});

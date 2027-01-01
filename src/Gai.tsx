@@ -1,3 +1,4 @@
+import {suggestedSpace} from './lib/ownerTalk';
 import {weeklyRequest,weekDraft} from './lib/weekDraft';
 import {ChatContext} from './ChatContext';
 import {connection,restricted,safeLine,validLines,type Line} from '../supabase/functions/_shared/talk';
@@ -9,7 +10,7 @@ import {AiReview,type SelectedNote} from './AiReview';
 import {memoryRequest,type Request} from './lib/memoryTalk';
 import {listen,type Cue} from './lib/listen';
 import {stepRequest,steps,namedTask,type Source} from './lib/steps';
-type Answer=Reply & {failure?:string;ai?:boolean;reminder?:Reminder;source?:Source;cue?:Cue;chat?:boolean};
+type Answer=Reply & {failure?:string;withNote?:boolean;ai?:boolean;reminder?:Reminder;source?:Source;cue?:Cue;chat?:boolean};
 import {Recap} from './Recap';
 import {Across} from './Across';
 import {snapshots,recent,followUp,type AcrossProps} from './lib/across';
@@ -35,7 +36,7 @@ import { supabase } from './lib/supabase';
 
 const memoryEnabled=(import.meta.env.VITE_GAI_MEMORY === 'true' || (import.meta.env.PROD && import.meta.env.VITE_GAI_MEMORY === undefined));
 const available = import.meta.env.VITE_GAI_ENABLED === 'true';
-type Turn = { question: string; answer: string };
+type Turn = { question: string; answer: string; at?:number; shared?:boolean; origin?:string; cue?:Cue };
 // Only text survives in-app navigation. The account-scoped key dies on sign-out.
 const sessionText=new WeakMap<KV,Map<string,Turn[]>>();
 
@@ -48,6 +49,22 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
   workspace: Workspace; data: Data; create: Actions['create']; kv: KV;
 }) {
   const key = 'gai:v1:' + workspace.id;
+  const [permitted,allow]=useState<string[]>([]);
+  const sentAt=useRef(0);
+  useEffect(()=>{
+    let ticket=0;
+    function check(){
+      const n=++ticket;
+      allow([]);
+      if(!complete)return;
+      kv.get<string[]>('gai:context:excluded').then(hidden=>{
+        if(ticket===n&&(!hidden||Array.isArray(hidden))&&!hidden?.includes(workspace.id))
+          allow(owned.filter(w=>!hidden?.includes(w.id)).map(w=>w.id));
+      }).catch(()=>{});
+    }
+    check();window.addEventListener('gai-spaces',check);
+    return ()=>{ticket++;window.removeEventListener('gai-spaces',check)};
+  },[kv,workspace.id,owned,!!complete]);
   const [history, setHistory] = useState<Turn[]>([]);
   const editor = useRef<HTMLInputElement>(null);
   const [input, setInput] = useState('');
@@ -117,7 +134,14 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
   const [question,setQuestion]=useState("");
   const why=!(remote&&response?.ai)&&!!question && /^(?:why[?!. ]*$|why (?:can|did|do|not)|how come\b|what do you mean|can you explain (?:that|why))/i.test(input.trim());
   const localCommand=/^(summary|show my tasks|what(['’]s| is) open[?]?|(?:please +)?(?:add|create) +(?:a +)?(task|goal)\b.*)$/i.test(input.trim());
-  const chat=!review&&!intent&&!localCommand&&(!follow||follow==='clarify')?listen(input,response?.cue):undefined;
+  const [cloud,setCloud]=useState<{revision:string|null}>();
+  const [turns,setTurns]=useState<Turn[]>(()=>sessionText.get(kv)?.get(key)??[]);
+  // Cross-space bubbles are display-only. Never pass them to history,
+  // recap, action resolution, memory or the provider context buffer.
+  const elsewhere=!complete||cloud?[]:owned.flatMap(w=>w.id===workspace.id||!permitted.includes(w.id)?[]:
+    (sessionText.get(kv)?.get('gai:v1:'+w.id)??[]).filter(t=>t.shared).map(t=>({...t,origin:w.name})));
+  const threadTurns=[...turns,...elsewhere].sort((a,b)=>(a.at??0)-(b.at??0)).slice(-20);
+  const chat=!review&&!intent&&!localCommand&&(!follow||follow==='clarify')?listen(input,response?.cue??(!question?threadTurns.at(-1)?.cue:undefined)):undefined;
   const privateRequest=!!noteIntent||!!chat&&!chat.cue;
   const recentTurn=useRef<{text:string;day:string}>();
   const convert=turnRequest(input);
@@ -150,7 +174,7 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
   }
 
   const canSync=!!complete && import.meta.env.VITE_GAI_CONVERSATION==='true';
-  const [cloud,setCloud]=useState<{revision:string|null}>();
+
   const [cloudNotice,notify]=useState('');
   const tools=useRef<HTMLDetailsElement>(null);
 
@@ -166,7 +190,7 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
       focus.current=undefined;lastAction.current='';display(false);setRecap(undefined);
       requestNote(undefined);setTurns(prior.slice(0,-1));
       const last=prior.at(-1);
-      forgetContext();recentTurn.current=undefined;
+      sentAt.current=0;forgetContext();recentTurn.current=undefined;
       setQuestion(last?.question??'');
       setResponse(last?{text:last.answer}:undefined);
       setSol(false);selectMemory(undefined);
@@ -211,7 +235,11 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
     const epoch=generation.current;
     const controller = new AbortController();
     active.current = controller;
-    if(question) setTurns(old=>[...old,{question,answer:response?.text??'Preview closed.'}].slice(-19));
+    if(question){
+      const previous=screenTurn();
+      setTurns(old=>[...old,previous].slice(-19));
+    }
+    sentAt.current=cloud||remember?0:Date.now();
     const previous=recentTurn.current;
     recentTurn.current=weekly||convert||resetTurn||noteIntent||review||intent||localCommand||follow||why||/^(?:hi|hey|hello|thanks|thank you|ok|okay|yes|no|cancel|stop)[.!? ]*$/i.test(input.trim())?undefined:{text:input,day:localDay()};
     setQuestion(noteIntent?'Private memory request':input);
@@ -383,9 +411,15 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
           while(next.length>limit||next.length&&!validLines(next))next.splice(0,2);
           setLines(draft?[]:next);
         }
-        result = { text: answer.text, draft,ai:true };
+        result = { text: answer.text, draft,ai:true,withNote:!!memory };
        } else if(remote&&privateText&&!localCommand)result={chat:true,text:'I kept that on this device. Try “Plan my day” for local priorities, or open the relevant workspace to check details.'};
-      else if(localCommand) result=reply(input,data,workspace.id);
+      else if(localCommand){
+        result=reply(input,data,workspace.id);
+        if(complete&&!result.draft&&/^(summary|show my tasks|what)/i.test(input.trim())){
+          display(owned.length>1);
+          result.text=workspace.name+' · '+result.text;
+        }
+      }
       else result={chat:true,text:available?'I’m not sure what you mean yet. What would you like help with? For a broader question, turn on AI mode with just the details you want to share.':'I’m not sure what you mean yet. Are you looking for a listening ear or help with a task?'};
       if (controller.signal.aborted) return;
       setResponse(result);
@@ -451,19 +485,26 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
   }
 
 
+  function screenTurn():Turn{
+    const answer=response?.draft?'Preview closed. No action restored.':response?.text??'Preview closed.';
+    return {question,answer,at:sentAt.current,cue:response?.cue,shared:!response?.withNote&&!!sentAt.current&&!!complete&&!cloud&&!remember&&
+      !!(response?.cue||response?.ai)&&!response?.draft&&!response?.source&&safeLine(question)&&safeLine(answer)};
+  }
   const [dump,mode]=useState(initialDump);
-  const [turns,setTurns]=useState<Turn[]>(()=>sessionText.get(kv)?.get(key)??[]);
+
   useEffect(()=>{
     const cache=sessionText.get(kv)??new Map<string,Turn[]>();
-    const visible=question&&response?[...turns,{question,answer:response.draft?'Preview closed. No action restored.':response.text}]:turns;
+    const visible=question&&response?[...turns,screenTurn()]:turns;
     cache.set(key,visible.slice(-20));sessionText.set(kv,cache);
   },[kv,key,turns,question,response]);
+  const suggestion=response?.draft&&!response.source&&!response.reminder&&complete?
+    suggestedSpace(response.draft.title,owned.filter(w=>permitted.includes(w.id))):undefined;
   const stream=useRef<HTMLDivElement>(null);
   const room=useRef<HTMLElement>(null);
   useTalkViewport(room,stream,dump);
   useEffect(()=>{
     if(!dump && stream.current) stream.current.scrollTop=tools.current?.open && (!question||request)?0:stream.current.scrollHeight;
-  },[question,response,dump,recap]);
+  },[question,response,dump,recap,permitted]);
   return <section ref={room} className="gai chatRoom">
     {preview&&paid&&<AiReview message={input} sol={sol} memory={memory} saving={!!cloud||remember}
       cancel={()=>{previewAI(false);setSol(false);selectMemory(undefined)}}
@@ -477,13 +518,14 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
     </header>
     <div className="thread" hidden={!dump}>{children}</div>
     <div className="thread" aria-label="Conversation" role="region" tabIndex={0} hidden={dump} ref={stream}>
+      {complete&&permitted.length>1&&<small>Gai · {permitted.length} workspaces · Actions default to {workspace.name}</small>}
       <details ref={tools} className="tools"><summary>Daily plan · Memory · History</summary>
     {memoryEnabled && complete &&
       <Memory request={request} name={workspace.name} close={()=>{requestNote(undefined);if(tools.current)tools.current.open=false}} local={local} choose={choose} workspace={workspace.id} remote={remote} selected={memory} select={selectMemory} pending={pending} />}
     <Planner local={local} data={data} workspace={workspace.id} />
     {import.meta.env.VITE_SEARCH_ENABLED === "true" && <WebSearch workspace={workspace.id} />}
     {canSync && <section className="syncChat"><h3>Private chat · {workspace.name}</h3>
-      <p>Continue across devices and save the next questions and replies here, including canceled previews. Keeps the latest 20. Saving stops when you leave Gai. Previous local history stays on this device. Chat history is never sent to AI.</p>
+      <p>Continue across devices and save the next questions and replies here, including canceled previews. Keeps the latest 20. Saving stops when you leave Gai. Previous local history stays on this device. Saved history stays out of AI context. Live Luna context uses its own setting.</p>
       <button disabled={busy||pending||!!review||!!response?.draft} onClick={resume}>{cloud?'Reload saved chat':'Continue & save across devices'}</button>
       {cloud && <>
         <button disabled={pending||busy} onClick={()=>{setRecap(undefined);setCloud(undefined);notify('Saving stopped. Saved chat remains available.')}}>Stop saving</button>
@@ -508,7 +550,7 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
     </details>
 
       </details>
-      {!question && !turns.length && <div className="welcome">
+      {!question && !threadTurns.length && <div className="welcome">
         <div className="hello"><Owl/><div><strong>Gai</strong><p>Hey, I’m here. How’s your day going?</p></div></div>
         {!input&&<div className="prompts">
           {['Just listen','Plan my day','Help me get started'].map(label=><button key={label} disabled={pending||busy}
@@ -519,7 +561,7 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
           room.current?.querySelector('.syncChat')?.scrollIntoView({block:'center'});
         }}>Continue a saved conversation</button>}
       </div>}
-      {turns.map((t,i)=><div key={i}><p className="mine">{t.question}</p><p className="theirs">{t.answer}</p></div>)}
+      {threadTurns.map((t,i)=><div key={i}>{t.origin&&<small>{t.origin} · This session only</small>}<p className="mine">{t.question}</p><p className="theirs">{t.answer}</p></div>)}
       {question && <p className="mine">{question}</p>}
       {pending && !response && <small>Thinking…</small>}
     <div role="status" className="theirs latest">
@@ -534,6 +576,12 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
         {response.draft && <>
           {response.source&&<small>Separate task · Original unchanged · Choose a due date if needed.</small>}
           <p>In {workspace.name} · <b>{response.draft.title}</b></p>
+          {complete&&!response.source&&!response.reminder&&owned.length>1&&<button disabled={busy} onClick={()=>{
+            const draft=response.draft!;
+            const item={id:crypto.randomUUID(),day:'',time:'',minutes:'',amount:'',days:'',link:'',chosen:false,fromTalk:true};
+            if(!reviewTurn([{...item,kind:draft.entity==='tasks'?'Task':'Goal',title:draft.title,destination:suggestion?.id??workspace.id}])){notify('Check Actions for duplicate drafts or a full inbox.');return}
+            setResponse({text:'Ready in Actions. Check the workspace and select the draft to save.'});mode(true);
+          }}>{suggestion&&suggestion.id!==workspace.id?'Review in '+suggestion.name:'Choose another workspace'}</button>}
           {response.reminder?<form style={{display:'grid',gap:8}} onSubmit={e=>{
             e.preventDefault();
             const fields=new FormData(e.currentTarget);

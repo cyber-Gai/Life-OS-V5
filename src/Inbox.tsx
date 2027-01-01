@@ -358,7 +358,7 @@ export function Inbox({ uid,ws, owned, batch, change, move, data, submit, handof
                 ) : (
                   <small>
                     {['Review', 'Thought', 'Idea'].includes(i.kind)
-                      ? 'Session only. Choose a supported type to save.'
+                      ? 'Session only. Thoughts and ideas disappear on reload. Change the type to Task or Goal to review and save it.'
                       : !target?'Choose a workspace to continue.':'Check title, date and required fields.'}
                   </small>
                 )}
@@ -466,6 +466,7 @@ function Context({ owned, ws, kv, data }: Pick<Props, 'owned' | 'ws' | 'kv' | 'd
                   pending(true);
                   try {
                     await kv.set(key, next);
+                    window.dispatchEvent(new Event("gai-spaces"));
                     warn(false);
                   } catch {
                     set(excluded);warn(true);

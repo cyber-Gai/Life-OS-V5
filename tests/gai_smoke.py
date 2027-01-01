@@ -365,6 +365,8 @@ with sync_playwright() as pw:
     click('Tasks')
     expect(page.get_by_text('Read book', exact=True)).to_be_visible()
     page.reload()
+    expect(page.get_by_label('Workspace',exact=True)).to_have_value('two')
+    page.get_by_label('Workspace',exact=True).select_option('one')
     click('Gai')
     page.locator('.tools > summary').click()
     click('Request history (2)')

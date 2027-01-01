@@ -18,7 +18,7 @@ export function recent(kv:KV,id:string,now:number){
 
 export type AcrossProps={owned:Workspace[];visit:(id:string,plan:boolean)=>void};
 type Counts={due:number;late:number;goals:number;milestones:number;events:number|null};
-export type Snapshot={space:Workspace;age?:number;counts?:Counts;busy?:{start:number;end:number}[];nextDue?:string};
+export type Snapshot={space:Workspace;age?:number;counts?:Counts;busy?:{start:number;end:number}[];nextDue?:string;highlights?:string[]};
 
 export function counts(d:Pick<Data,'tasks'|'goals'|'milestones'|'events'>,id:string,day:string):Counts {
   const open=d.tasks.filter(t=>t.workspace_id===id&&!t.done);
@@ -36,7 +36,7 @@ export function counts(d:Pick<Data,'tasks'|'goals'|'milestones'|'events'>,id:str
   };
 }
 
-export async function snapshots(kv:KV,owned:Workspace[],active:string,data:Data,day:string,now:number,through?:string){
+export async function snapshots(kv:KV,owned:Workspace[],active:string,data:Data,day:string,now:number,through?:string,details=false){
   if(!owned.some(w=>w.id===active))return [];
   const excluded=await kv.get<string[]>('gai:context:excluded')??[];
   if(!Array.isArray(excluded)||excluded.includes(active))return [];
@@ -54,6 +54,23 @@ export async function snapshots(kv:KV,owned:Workspace[],active:string,data:Data,
       if(tasks&&goals&&milestones){
         const source=space.id===active?data:{tasks,goals,milestones,events:events!};
         row.counts=counts(source,space.id,day);
+        if(details){
+          const inScope=(t:{workspace_id:string})=>t.workspace_id===space.id;
+          const open=source.tasks.filter(t=>inScope(t)&&!t.done)
+            .sort((a,b)=>(a.due??'9999').localeCompare(b.due??'9999'));
+          const goals=source.goals.filter(g=>inScope(g)&&g.status==='active');
+          row.highlights=[
+            ...open.slice(0,3).map(t=>'Task · '+t.title+(t.due?' · '+t.due:'')),
+            ...goals.slice(0,2).map(g=>'Goal · '+g.title+(g.target_date?' · '+g.target_date:'')),
+          ];
+          if(row.counts.events){
+            const scoped=source.events.filter(inScope);
+            for(const event of expandAll(scoped,...dayBounds(day,planningZone)).slice(0,3)){
+              const label=scoped.find(e=>e.id===event.eventId)?.title;
+              if(label)row.highlights.push('Today · '+label);
+            }
+          }
+        }
         if(through){
           const inScope=(t:{workspace_id:string})=>t.workspace_id===space.id;
           const dates=[
@@ -84,6 +101,7 @@ export function followUp(input:string){
   if(stepRequest(input))return 'steps';
   const s=input.toLowerCase().replace(/’/g,"'").trim().replace(/[.?!]+$/,'');
   const plan=/^(?:(?:can|could|would) you )?(?:please )?(?:help me |let's )?(?:plan|organize|organise|map out|prioritize|prioritise)(?: for)? (?:my |the |this )?(today|day|week)(?: across (?:all |my )?workspaces)?$/.exec(s);
+  if(/^(?:(?:show|list|check)(?: me)? |what are )?(?:all (?:of )?)?(?:my )?(?:tasks|goals|commitments)(?: (?:for )?today)?(?: across (?:all |my )?workspaces)?$/.test(s)&&s!=='show my tasks')return 'across';
   if(plan)return plan[1]==='week'?'week':'day';
   if(/^(?:what about |and )(?:this |my |the )?week$/.test(s))return 'week';
   if(/^(?:what about |and )(today|my day)$/.test(s))return 'day';
