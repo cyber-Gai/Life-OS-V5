@@ -5,10 +5,10 @@ import {stepRequest,steps,namedTask,type Source} from './lib/steps';
 type Answer=Reply & {source?:Source;cue?:Cue;chat?:boolean};
 import {Recap} from './Recap';
 import {Across} from './Across';
-import {recent,followUp,type AcrossProps} from './lib/across';
+import {snapshots,recent,followUp,type AcrossProps} from './lib/across';
 import {planningClock,planningZone} from './lib/dates';
 import {agendaEnabled} from './lib/types';
-import {focusSlot,dailyPlan} from './lib/planner';
+import {dialoguePlan,horizon,focusSlot,dailyPlan} from './lib/planner';
 import {completion,matches,unchanged} from './lib/complete';
 import type {Task} from './lib/types';
 import {localDay} from './lib/planner';
@@ -64,7 +64,7 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
   const follow=followUp(input);
   const [recap,setRecap]=useState<'screen'|'device'>();
   const [panel,display]=useState(false);
-  const focus=useRef<{task:Task;day:string}>();
+  const focus=useRef<{task:Task;day:string;week?:boolean}>();
   const lastAction=useRef('');
   const intent=completion(input);
   const [question,setQuestion]=useState("");
@@ -189,6 +189,13 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
       }else if(follow==='when'&&!review){
         if(!priorFocus)result={text:'I’m missing the task. Ask “What’s next?” and we’ll find a starting point.'};
         else if(!valid||!agendaEnabled)result={text:'I can’t verify the task or schedule. Reconnect and check Today first.'};
+        else if(priorFocus.week!==undefined){
+          const now=Date.now(),day=priorFocus.day,week=priorFocus.week;
+          const rows=await snapshots(kv,owned,workspace.id,data,day,now,horizon(day,week)).catch(()=>[]);
+          const plan=dialoguePlan(rows,data,workspace.id,now,week,navigator.onLine,local);
+          const time=plan.text.split('\n').find(line=>line.startsWith('Consider 30 minutes'));
+          result={text:plan.task?.id===priorFocus.task.id&&time?time+' Local schedules only. Nothing booked.':'I can’t verify a time across these workspaces. Check Today and your other calendars first.'};
+        }
         else{
           const slot=focusSlot(data,workspace.id,Date.now(),planningZone,local);
           const window=local?'your '+local+' preference':'today’s daytime hours';
@@ -214,6 +221,13 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
       }else if(follow==='across'&&!review){
         display(!!complete);
         result={text:complete?'Here’s the local workspace overview. Open a space to check details.':'Reconnect to verify ownership before comparing workspaces.'};
+      }else if((follow==='day'||follow==='week')&&!review){
+        const now=Date.now(),day=localDay(0,new Date(now)),week=follow==='week';
+        const rows=complete?await snapshots(kv,owned,workspace.id,data,day,now,horizon(day,week)).catch(()=>[]):[];
+        const plan=dialoguePlan(rows,data,workspace.id,now,week,navigator.onLine,local);
+        if(controller.signal.aborted)return;
+        if(plan.task)focus.current={task:plan.task,day,week};
+        result={text:plan.text};
       }else if(follow==='focus'&&!review){
         const day=localDay();
         const next=dailyPlan(data,workspace.id,day).find(t=>!t.due||t.due<=day);
@@ -224,6 +238,7 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
       }else if(why){
         const reason=review ? 'I need your selection and confirmation before changing any task. The list uses the local snapshot for '+workspace.name+'.' :
           priorFocus&&!valid?'That suggestion needs a fresh task check. Open Today first.':
+          priorFocus?.week!==undefined?'I chose the earliest open task deadline in this workspace within the plan. Other workspaces contribute counts and local event times. I haven’t checked Google Calendar.':
           priorFocus ? 'I look at overdue tasks first, then today, then undated tasks. Within each group I start with higher priority. “'+priorFocus.task.title+'” came first in that snapshot. Does it fit your day?' :
           !question ? 'What would you like me to explain?' :
           completion(question) ? 'I only match open tasks in this workspace. Today uses Ghana time and excludes overdue tasks. Check Plan for other dates or duplicate titles.' :
@@ -435,7 +450,7 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
               </form>}{' '}
           <button disabled={busy} onClick={dismiss}>Cancel</button>
         </>}
-        {!response.chat && !response.draft && !review && !recap && (['focus','when'].includes(followUp(question)??'')?
+        {!response.chat && !response.draft && !review && !recap && (['focus','when','day','week'].includes(followUp(question)??'')?
           <button onClick={today}>Check Today</button>:<button onClick={openTasks}>Open tasks</button>)}
         {!response.draft&&!review&&focus.current&&<button disabled={busy||pending||!!input||remote} onClick={()=>{setInput('Break this down');editor.current?.focus()}}>Break this down</button>}
         {!response.draft&&!review&&focus.current&&<button disabled={busy||pending} onClick={()=>{

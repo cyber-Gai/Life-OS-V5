@@ -18,7 +18,7 @@ export function recent(kv:KV,id:string,now:number){
 
 export type AcrossProps={owned:Workspace[];visit:(id:string,plan:boolean)=>void};
 type Counts={due:number;late:number;goals:number;milestones:number;events:number|null};
-export type Snapshot={space:Workspace;age?:number;counts?:Counts};
+export type Snapshot={space:Workspace;age?:number;counts?:Counts;busy?:{start:number;end:number}[];nextDue?:string};
 
 export function counts(d:Pick<Data,'tasks'|'goals'|'milestones'|'events'>,id:string,day:string):Counts {
   const open=d.tasks.filter(t=>t.workspace_id===id&&!t.done);
@@ -36,7 +36,7 @@ export function counts(d:Pick<Data,'tasks'|'goals'|'milestones'|'events'>,id:str
   };
 }
 
-export async function snapshots(kv:KV,owned:Workspace[],active:string,data:Data,day:string,now:number){
+export async function snapshots(kv:KV,owned:Workspace[],active:string,data:Data,day:string,now:number,through?:string){
   if(!owned.some(w=>w.id===active))return [];
   const excluded=await kv.get<string[]>('gai:context:excluded')??[];
   if(!Array.isArray(excluded)||excluded.includes(active))return [];
@@ -52,7 +52,25 @@ export async function snapshots(kv:KV,owned:Workspace[],active:string,data:Data,
         kv.get<Data['milestones']>(key+'milestones'),kv.get<Data['events']>(key+'events')
       ]);
       if(tasks&&goals&&milestones){
-        row.counts=counts(space.id===active?data:{tasks,goals,milestones,events:events!},space.id,day);
+        const source=space.id===active?data:{tasks,goals,milestones,events:events!};
+        row.counts=counts(source,space.id,day);
+        if(through){
+          const inScope=(t:{workspace_id:string})=>t.workspace_id===space.id;
+          const dates=[
+            ...source.tasks.filter(t=>inScope(t)&&!t.done).map(t=>t.due),
+            ...source.milestones.filter(m=>inScope(m)&&!m.done).map(m=>m.due),
+            ...source.goals.filter(g=>inScope(g)&&g.status==='active').map(g=>g.target_date)
+          ].filter((d):d is string=>!!d&&d<=through).sort();
+          row.nextDue=dates[0];
+          row.counts.due=source.tasks.filter(t=>inScope(t)&&!t.done&&t.due&&t.due>=day&&t.due<=through).length;
+          row.counts.goals=source.goals.filter(g=>inScope(g)&&g.status==='active'&&g.target_date&&g.target_date<=through).length;
+          row.counts.milestones=source.milestones.filter(m=>inScope(m)&&!m.done&&m.due&&m.due<=through).length;
+          if(Array.isArray(events)){
+            row.busy=expandAll(source.events.filter(inScope),dayBounds(day,planningZone)[0],dayBounds(through,planningZone)[1])
+              .map(({start,end})=>({start,end}));
+            row.counts.events=row.busy.length;
+          }
+        }
         if(at && at<=now && at===refreshed.get(kv)?.get(space.id))row.age=Math.floor((now-at)/60000);
       }
     }catch{ /* fail closed on missing storage */ }
@@ -65,11 +83,15 @@ export async function snapshots(kv:KV,owned:Workspace[],active:string,data:Data,
 export function followUp(input:string){
   if(stepRequest(input))return 'steps';
   const s=input.toLowerCase().replace(/’/g,"'").trim().replace(/[.?!]+$/,'');
+  const plan=/^(?:(?:can|could|would) you )?(?:please )?(?:help me |let's )?(?:plan|organize|organise|map out|prioritize|prioritise)(?: for)? (?:my |the |this )?(today|day|week)(?: across (?:all |my )?workspaces)?$/.exec(s);
+  if(plan)return plan[1]==='week'?'week':'day';
+  if(/^(?:what about |and )(?:this |my |the )?week$/.test(s))return 'week';
+  if(/^(?:what about |and )(today|my day)$/.test(s))return 'day';
   if(/^(?:show |check |summari[sz]e )?(?:all |across |across all |other |my )+(?:my )?workspaces$|^(?:what.*|plan.*) (?:across|in) (?:all |my |other )+workspaces$/.test(s))return 'across';
   if(/^(what about (the )?(others|other workspaces)|and the others)$/.test(s))return 'across';
   if(/^(what did (we|i|you) (just )?(do|change|queue|complete|cancel)|did (it|that|they) (work|save|sync)|what happened)$/.test(s))return 'status';
   if(/^(what did we talk about|what were we (discussing|talking about)|what did i (just )?(ask|say)|where were we)$/.test(s))return 'recap';
-  if(/^(what('s| is) next|what should i (do|focus on)( next)?|plan my day)$/.test(s))return 'focus';
+  if(/^(what('s| is) next|what should i (do|focus on)( next)?)$/.test(s))return 'focus';
   if(/^(recap|catch me up|what('s| is) unfinished|what did (we|i) leave unfinished|where did we leave off|pick up where we left off|continue where we left off)$/.test(s))return 'resume';
   if(/^(when|when should i (do|start) (it|that)|what time|find (me )?a time)$/.test(s))return 'when';
   if(/^(what (context|memory) are you using|what do you remember about me)$/.test(s))return 'context';
