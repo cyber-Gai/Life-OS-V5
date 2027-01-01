@@ -32,8 +32,12 @@ with sync_playwright() as pw:
     click('Talk to Gai')
     page.once('dialog',lambda d:d.accept())
     page.get_by_role('switch',name='AI mode').click()
-    text='Campus tutorials resume Friday January 8. Official duties begin Monday January 11. New job starts Monday Jan 4. I visited the registry. Enrollment agreed Monday Jan 4. I explored my options. Payroll account acceptance is uncertain. HR handles retirement documents. I want exercise, drink water and pray on time.'
-    page.get_by_label('Message Gai').fill(text)
+    text='Campus tutorials resume Friday January 8. Official duties begin the following Monday. New job starts Monday Jan 4. I visited the registry. Enrollment agreed Monday Jan 4. I explored my options. Payroll account acceptance is uncertain. HR handles retirement documents. I want exercise, drink water and pray on time.'
+    field=page.get_by_label('Message Gai')
+    assert field.bounding_box()['height']<=48
+    field.fill(text.replace('. Official','.\\nOfficial'.replace('\\n','\n')))
+    page.wait_for_timeout(150)
+    assert '\n' in field.input_value() and 110<=field.bounding_box()['height']<=134 and field.evaluate('e=>e.scrollHeight>e.clientHeight')
     click('Review locally')
     review=page.locator('.mixedPlan')
     expect(review).to_contain_text('Monday 4 Jan')
@@ -51,6 +55,7 @@ with sync_playwright() as pw:
     click('Review in Actions')
     rows=page.locator('.proposal')
     expect(rows).to_have_count(9)
+    assert rows.get_by_label('Title',exact=True).evaluate_all('els=>els.slice(0,2).map(e=>e.value)')==['Resume campus tutorials','Begin official duties']
     assert rows.locator('[aria-label="Item workspace"]').evaluate_all('els=>els.map(e=>e.value)')==['academic']*2+['professional']*4+['personal']*3
     assert rows.locator('[type=date]').evaluate_all('els=>els.map(e=>e.value)')==['2027-01-08','2027-01-11','2027-01-04','2027-01-04','','']
     assert not writes

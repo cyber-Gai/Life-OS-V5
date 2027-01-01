@@ -26,3 +26,12 @@ it('never infers a date from conflicting evidence or destinations from missing o
  expect(items[0].day).toBe('');
  expect(items.every(i=>!i.destination)).toBe(true);
 });
+it('anchors spoken relative dates and withholds unresolved ones',()=>{
+ for(const message of ['Campus tutorials resume Friday January 8. Official duties begin the following Monday.',
+ 'Um, campus tutorials resume. That will be a Friday January 8. Official duties will begin on the following Monday.']){
+  expect(isMixed(message)).toBe(true);
+  expect(mixedPlan(clauses(message),day,spaces).items.map(i=>[i.title,i.day,i.destination])).toEqual([
+   ['Resume campus tutorials','2027-01-08','academic'],['Begin official duties','2027-01-11','academic']]);
+ }
+ expect(mixedPlan(['I visited campus Friday','Official duties begin the following Monday'],day,spaces).items[0]).toMatchObject({kind:'Review',day:''});
+});

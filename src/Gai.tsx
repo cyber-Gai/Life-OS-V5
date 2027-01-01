@@ -68,8 +68,14 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
     return ()=>{ticket++;window.removeEventListener('gai-spaces',check)};
   },[kv,workspace.id,owned,!!complete]);
   const [history, setHistory] = useState<Turn[]>([]);
-  const editor = useRef<HTMLInputElement>(null);
+  const editor = useRef<HTMLTextAreaElement>(null);
   const [input, setInput] = useState('');
+  useEffect(()=>{
+    const el=editor.current;
+    if(!el)return;
+    el.style.height='auto';
+    el.style.height=Math.min(134,el.scrollHeight+2)+'px';
+  },[input]);
   const [response, setResponse] = useState<Answer>();
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
@@ -656,16 +662,10 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
       event.preventDefault();
       void ask();
     }}>
-      <input ref={editor} aria-label="Message Gai" placeholder="Message Gai…" maxLength={5000}
-        onPaste={e=>{
-          const field=e.currentTarget;
-          const pasted=e.clipboardData.getData('text/plain');
-          if(field.readOnly||!/\r|\n/.test(pasted))return;
-          e.preventDefault();
-          field.setRangeText(pasted.replace(/[\r\n]+/g,'; '),field.selectionStart??0,field.selectionEnd??0,'end');
-          setInput(field.value.slice(0,5000));
-        }} readOnly={pending || busy || !!response?.draft}
-        style={{ flex: 1, minWidth: 0, padding: 10 }} value={input} onChange={e => setInput(e.target.value)} />
+      <textarea ref={editor} rows={1} aria-label="Message Gai" placeholder="Message Gai…" maxLength={5000}
+        readOnly={pending || busy || !!response?.draft}
+        style={{flex:1,minWidth:0,padding:10,boxSizing:'border-box',fontSize:16,lineHeight:'22px',minHeight:46,maxHeight:134,resize:'none',overflowY:'auto'}}
+        value={input} onChange={e => setInput(e.target.value)} />
       <button disabled={pending || busy || !input.trim() || !!response?.draft}>{mixed?'Review locally':paid ? memory||sol?'Review AI':'Send to AI' : 'Ask'}</button>
       {pending && <button type="button" onClick={() => {
         forgetContext();active.current?.abort();
