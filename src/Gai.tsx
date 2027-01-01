@@ -1,5 +1,6 @@
+import {listen,type Cue} from './lib/listen';
 import {stepRequest,steps,namedTask,type Source} from './lib/steps';
-type Answer=Reply & {source?:Source};
+type Answer=Reply & {source?:Source;cue?:Cue;chat?:boolean};
 import {Recap} from './Recap';
 import {Across} from './Across';
 import {recent,followUp,type AcrossProps} from './lib/across';
@@ -63,7 +64,9 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
   const [question,setQuestion]=useState("");
   const why=!!question && /^(?:why[?!. ]*$|why (?:can|did|do|not)|how come\b|what do you mean|can you explain (?:that|why))/i.test(input.trim());
   const localCommand=/^(summary|show my tasks|what(['’]s| is) open[?]?|(?:please +)?(?:add|create) +(?:a +)?(task|goal)\b.*)$/i.test(input.trim());
-  const paid=remote && !follow && !localCommand && !intent && !why && !review;
+  const chat=!review&&!intent&&!localCommand&&(!follow||follow==='clarify')?listen(input,response?.cue):undefined;
+  const privateRequest=!!chat&&!chat.cue;
+  const paid=remote && !privateRequest && !follow && !localCommand && !intent && !why && !review;
   function dismiss(){
     lastAction.current='Review canceled. Nothing queued.';
     show(undefined);pick([]);setResponse({text:lastAction.current});
@@ -147,7 +150,9 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
       const fresh=!!complete&&navigator.onLine&&recent(kv,workspace.id,Date.now());
       const valid=priorFocus&&fresh&&localDay()===priorFocus.day&&unchanged(priorFocus.task,data.tasks,workspace.id);
       if(!why&&follow!=='when'||!valid)focus.current=undefined;
-      if(follow==='steps'&&!review){
+      if(chat&&!paid){
+        result=chat;
+      }else if(follow==='steps'&&!review){
         const request=stepRequest(input);
         const day=localDay();
         const task=request?.kind==='prior'?(valid?priorFocus?.task:undefined):
@@ -203,7 +208,8 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
           priorFocus ? 'I look at overdue tasks first, then today, then undated tasks. Within each group I start with higher priority. “'+priorFocus.task.title+'” came first in that snapshot. Does it fit your day?' :
           !question ? 'What would you like me to explain?' :
           completion(question) ? 'I only match open tasks in this workspace. Today uses Ghana time and excludes overdue tasks. Check Plan for other dates or duplicate titles.' :
-          'For “'+question+'”, my last reply was “'+(response?.text??'Preview closed.')+'”. Local commands use this workspace. Paid replies only receive your message and any note you select.';
+          response?.chat?'Which part would you like me to explain? I can only go by what you tell me here.':
+          'Which part do you mean? I can explain a local suggestion here. For an AI follow-up, include the details you want to share in your next message.';
         result={text:reason};
       }else if(review && /^cancel[.!]?$/i.test(input.trim())){
         dismiss();result={text:'Review canceled. Nothing queued.'};
@@ -232,14 +238,15 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
         if (draft && (!['tasks','goals'].includes(draft.entity) || typeof draft.title !== 'string'
             || !draft.title.trim() || draft.title.length > 160)) throw Error();
         result = { text: answer.text, draft };
-      } else result = reply(input, data, workspace.id);
+       } else if(localCommand) result=reply(input,data,workspace.id);
+      else result={chat:true,text:available?'I’m not sure what you mean yet. What would you like help with? For a broader question, use AI once with just the details you want to share.':'I’m not sure what you mean yet. Are you looking for a listening ear or help with a task?'};
       if (controller.signal.aborted) return;
       setResponse(result);
-      if(cloud && canSync && !follow && !why){
+      if(cloud && canSync && !result.chat && !follow && !why){
         try{await saveCloud({question:input,answer:result.text})}
         catch{setCloud(undefined);notify('Sync paused. Last save unconfirmed. Reload saved chat to check.')}
       }
-      if (!follow && !why && remember && ready) await store([...history, { question: input, answer: result.text }].slice(-20));
+      if (!result.chat && !follow && !why && remember && ready) await store([...history, { question: input, answer: result.text }].slice(-20));
       setInput('');
     } catch {
       if (!controller.signal.aborted) setResponse({ text: 'AI unavailable. Try local commands.' });
@@ -345,7 +352,7 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
     </section>}
     <p><label><input type="checkbox" disabled={!ready || pending || busy}
       checked={remember} onChange={e => setRemember(e.target.checked)} /> Save requests and replies on this device while Gai is open</label></p>
-    <p>Save up to 20 exchanges per workspace, including canceled previews. Reuse copies a request for editing.</p>
+    <p>Local check-ins and follow-ups stay out of saved history. Save up to 20 other exchanges per workspace, including canceled previews. Reuse copies a request for editing.</p>
     {warning && <p role="alert">{warning}</p>}
     <details>
       <summary>Request history ({history.length})</summary>
@@ -362,7 +369,7 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
 
       </details>
       {!question && !turns.length && <div className="welcome"><Owl/><h2>What’s on your mind?</h2>
-        <p>Ask about open tasks or start a goal. For a mix of ideas, open Actions → Brain dump.</p>
+        <p>Tell me how your day’s going, or we can pick one thing to tackle together.</p>
     {!remote && !response?.draft && <div className="prompts">
       {["What's next?",'Summary','All workspaces','Add task','Create goal'].map(label=><button key={label} disabled={pending || busy}
         onClick={()=>{setInput(label+(label.endsWith('?')||label==='Summary'||label==='All workspaces'?'':' ')); editor.current?.focus()}}>
@@ -376,7 +383,7 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
       </div>}
       {turns.map((t,i)=><div key={i}><p className="mine">{t.question}</p><p className="theirs">{t.answer}</p></div>)}
       {question && <p className="mine">{question}</p>}
-      {pending && <small>Waiting for AI…</small>}
+      {pending && paid && <small>Waiting for AI…</small>}
     <div role="status" style={{ whiteSpace: 'pre-wrap', background: '#e1efe6', borderRadius: 10, marginTop: 12 }}>
       {response && <div style={{ padding: 14 }}>{response.draft?.entity === 'tasks' ? 'Review task' : response.text}
         {response.source&&!response.draft&&complete&&<div style={{display:'grid',gap:6}}>
@@ -401,13 +408,13 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
               </form>}{' '}
           <button disabled={busy} onClick={dismiss}>Cancel</button>
         </>}
-        {!response.draft && !review && !recap && (['focus','when'].includes(followUp(question)??'')?
+        {!response.chat && !response.draft && !review && !recap && (['focus','when'].includes(followUp(question)??'')?
           <button onClick={today}>Check Today</button>:<button onClick={openTasks}>Open tasks</button>)}
         {!response.draft&&!review&&focus.current&&<button disabled={busy||pending||!!input||remote} onClick={()=>{setInput('Break this down');editor.current?.focus()}}>Break this down</button>}
         {!response.draft&&!review&&focus.current&&<button disabled={busy||pending} onClick={()=>{
           focus.current=undefined;setResponse({text:'Suggestion cleared. Your task is unchanged.'});
         }}>Clear suggestion</button>}
-        {local&&!review&&!response.draft&&<button onClick={()=>choose(undefined)}>Stop using {local} preference</button>}
+        {local&&!response.chat&&!review&&!response.draft&&<button onClick={()=>choose(undefined)}>Stop using {local} preference</button>}
       </div>}
     </div>
       {cloud&&question&&!recap&&!review&&!response?.draft&&<button className="resume" disabled={busy||pending||!!input||remote}
@@ -429,9 +436,10 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
     <div hidden={dump} className="composer"  onMouseDown={e=>{
       if(document.activeElement===editor.current && (e.target as Element).closest('label')) e.preventDefault();
     }}>
-      {available && (follow || localCommand || intent || why || review) && <small>Local review · No AI charge{follow||why?' · Not saved':''}</small>}
+      {chat&&!paid&&<small>Local conversation · Not saved</small>}
+      {available && !chat && (follow || localCommand || intent || why || review) && <small>Local review · No AI charge{follow||why?' · Not saved':''}</small>}
       {paid && <small>Paid · $3 monthly cap · Sends only this message{memory?' and selected note':''}</small>}
-    {available && <label><input type="checkbox" disabled={!!follow || localCommand || !!intent || why || !!review || pending || busy || !!response?.draft}
+    {available && <label><input type="checkbox" disabled={privateRequest || !!follow || localCommand || !!intent || why || !!review || pending || busy || !!response?.draft}
       checked={paid} onChange={e => { setSol(false); choose(undefined); selectMemory(undefined); setRemote(e.target.checked); }} /> Use AI once · paid</label>}
     {available&&paid&&<p><label><input type="checkbox" disabled={pending} checked={sol} onChange={e=>setSol(e.target.checked)}/> Use GPT-6.2 Sol once instead of GPT-6 Luna</label></p>}
     <form style={{ display: 'flex', gap: 8 }} onSubmit={event => {

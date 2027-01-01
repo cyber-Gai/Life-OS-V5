@@ -174,6 +174,9 @@ with sync_playwright() as pw:
     expect(page.get_by_text('Request history (0)')).to_be_visible()
     page.get_by_label('Save requests', exact=False).check()
     if os.getenv('TEST_AI'):
+        ask('I feel tired after a fictional hike')
+        ask('Any advice?')
+        expect(page.get_by_text('Request history (0)')).to_be_visible()
         page.get_by_label('Use AI', exact=False).check()
         page.get_by_label('Message Gai').fill('Draft only')
         click('Send to AI')

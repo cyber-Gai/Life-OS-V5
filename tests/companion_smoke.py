@@ -80,6 +80,18 @@ with sync_playwright() as pw:
     ask(a,'summary')
     assert not calls
     resume(a)
+    a.context.set_offline(True)
+    ask(a,'Hey Gai')
+    expect(a.get_by_role('status')).to_contain_text('How’s your day')
+    ask(a,'I’m exhausted')
+    ask(a,'One small idea')
+    expect(a.get_by_role('status')).to_contain_text('energy')
+    ask(a,'Like what?')
+    expect(a.get_by_role('status')).to_contain_text('five minutes')
+    ask(a,'Remember this for me')
+    expect(a.get_by_role('status')).to_contain_text('haven’t changed')
+    assert not calls
+    a.context.set_offline(False)
     ask(a,'show my tasks')
     assert len(calls)==1 and len(row['turns'])==1
     b=start(1280)
@@ -87,6 +99,14 @@ with sync_playwright() as pw:
     expect(b.locator('.mine')).to_have_text('show my tasks')
     ask(b,'What did I ask?')
     expect(b.get_by_role('status')).to_contain_text('show my tasks')
+    assert len(calls)==1
+    ask(b,'Can we talk?')
+    ask(b,'Just listen')
+    ask(b,'My afternoon was complicated')
+    expect(b.get_by_role('status')).to_contain_text('understood')
+    expect(b.get_by_role('status').get_by_role('button')).to_have_count(0)
+    ask(b,'Delete all tasks')
+    expect(b.get_by_role('status')).to_contain_text('Nothing changed')
     assert len(calls)==1
     ask(b,'create goal Read')
     expect(b.get_by_label('Goal title')).to_be_visible()
