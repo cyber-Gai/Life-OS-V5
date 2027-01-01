@@ -447,7 +447,7 @@ function Context({ owned, ws, kv, data }: Pick<Props, 'owned' | 'ws' | 'kv' | 'd
       <details className="guide">
         <summary>Workspace context</summary>
         <p>
-          Local counts of due and overdue tasks from your latest device snapshots. Uncheck to forget a summary
+          Today and Talk use local counts of tasks, goals, milestones and events from your device snapshots. Uncheck to forget a summary
           on this device. Your current plan stays separate. No notes or money included.
         </p>
         {error && <p role="alert">Settings unavailable. Reopen Gai to check.</p>}
@@ -467,7 +467,7 @@ function Context({ owned, ws, kv, data }: Pick<Props, 'owned' | 'ws' | 'kv' | 'd
                     await kv.set(key, next);
                     warn(false);
                   } catch {
-                    warn(true);
+                    set(excluded);warn(true);
                   } finally {
                     pending(false);
                   }

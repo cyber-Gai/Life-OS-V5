@@ -1,3 +1,6 @@
+import {Across} from './Across';
+import {followUp,type AcrossProps} from './lib/across';
+import {dailyPlan} from './lib/planner';
 import {completion,matches,unchanged} from './lib/complete';
 import type {Task} from './lib/types';
 import {localDay} from './lib/planner';
@@ -18,7 +21,7 @@ import { supabase } from './lib/supabase';
 const available = import.meta.env.VITE_GAI_ENABLED === 'true';
 type Turn = { question: string; answer: string };
 
-export function Gai({ today,complete,openTasks,initialDump, workspace, data, create, kv, children }: {
+export function Gai({ owned,visit,today,complete,openTasks,initialDump, workspace, data, create, kv, children }: AcrossProps & {
   today:()=>void; complete?: (row:Task)=>Promise<void>; openTasks:()=>void;
   initialDump:boolean; children?:React.ReactNode;
   workspace: Workspace; data: Data; create: Actions['create']; kv: KV;
@@ -45,13 +48,18 @@ export function Gai({ today,complete,openTasks,initialDump, workspace, data, cre
 
   const [review,show]=useState<{rows:Task[];day:string}>();
   const [selected,pick]=useState<string[]>([]);
+  const follow=followUp(input);
+  const [panel,display]=useState(false);
+  const focus=useRef<{task:Task;day:string}>();
+  const lastAction=useRef('');
   const intent=completion(input);
   const [question,setQuestion]=useState("");
   const why=!!question && /^(?:why[?!. ]*$|why (?:can|did|do|not)|how come\b|what do you mean|can you explain (?:that|why))/i.test(input.trim());
   const localCommand=/^(summary|show my tasks|what(['’]s| is) open[?]?|(?:please +)?(?:add|create) +(?:a +)?(task|goal)\b.*)$/i.test(input.trim());
-  const paid=remote && !localCommand && !intent && !why && !review;
+  const paid=remote && !follow && !localCommand && !intent && !why && !review;
   function dismiss(){
-    show(undefined);pick([]);setResponse({text:'Review canceled. Nothing queued.'});
+    lastAction.current='Review canceled. Nothing queued.';
+    show(undefined);pick([]);setResponse({text:lastAction.current});
   }
   async function finish(){
     if(!review || !complete || confirming.current || !selected.length)return;
@@ -66,6 +74,7 @@ export function Gai({ today,complete,openTasks,initialDump, workspace, data, cre
           results.push('Queued · '+row.title);
         }catch{results.push('Unconfirmed · '+row.title)}
       }
+      lastAction.current=results.slice(0,5).join('\n')+'\nCheck Plan for sync status.';
       setResponse({text:results.join('\n')+'\nCheck sync and Plan before retrying any changed or pending tasks.'});
       show(undefined);pick([]);
     }finally{confirming.current=false;setBusy(false)}
@@ -85,6 +94,7 @@ export function Gai({ today,complete,openTasks,initialDump, workspace, data, cre
         .eq('workspace_id',workspace.id).maybeSingle();
       if(error)throw error;
       const prior:Turn[]=row?.turns??[];
+      focus.current=undefined;lastAction.current='';display(false);
       setTurns(prior.slice(0,-1));
       const last=prior.at(-1);
       setQuestion(last?.question??'');
@@ -110,7 +120,7 @@ export function Gai({ today,complete,openTasks,initialDump, workspace, data, cre
     setBusy(true);
     try{
       await saveCloud();
-      setCloud(undefined);setTurns([]);setQuestion('');setResponse(undefined);notify('Saved chat erased.');
+      setCloud(undefined);setTurns([]);focus.current=undefined;lastAction.current='';display(false);setQuestion('');setResponse(undefined);notify('Saved chat erased.');
     }catch{setCloud(undefined);notify('Erase unconfirmed. Reload saved chat before retrying.')}
     finally{setBusy(false)}
   }
@@ -125,8 +135,38 @@ export function Gai({ today,complete,openTasks,initialDump, workspace, data, cre
     setPending(true);
     try {
       let result: Reply;
-      if(why){
+      display(false);
+      const priorFocus=focus.current;
+      if(!why)focus.current=undefined;
+      if(follow==='finished'&&!review){
+        if(!priorFocus||!complete)result={text:'Which task did you finish? Tell me “Complete task” followed by its title so we can check it together.'};
+        else if(localDay()!==priorFocus.day||!unchanged(priorFocus.task,data.tasks,workspace.id))
+          result={text:'That suggestion is out of date. Let’s check Plan before changing anything.'};
+        else{
+          show({rows:[priorFocus.task],day:priorFocus.day});pick([]);
+          result={text:'Nice work! Is this the one? Select it and confirm to mark it done in '+workspace.name+'.'};
+        }
+      }else if(follow==='status'){
+        result={text:review?'The review is open. '+selected.length+' selected. Nothing queued from it yet.':
+          lastAction.current||'No action result in this session. A saved preview cannot confirm a change. Check Plan.'};
+      }else if(follow==='recap'){
+        const prior=[...turns.map(t=>t.question),question].reverse().slice(0,5).find(q=>q&&!followUp(q));
+        result={text:prior?'You asked “'+prior.slice(0,200)+'”. I can review it again if you restate it.':'No recent question here. Continue a saved conversation from Memory.'};
+      }else if(follow==='clarify'){
+        result={text:review?'Select exact tasks and use Confirm completion, or Cancel.':'Which task? Use its exact title or ask me to review tasks due today. I won’t repeat a past action.'};
+      }else if(follow==='across'&&!review){
+        display(!!complete);
+        result={text:complete?'Here’s the local workspace overview. Open a space to check details.':'Reconnect to verify ownership before comparing workspaces.'};
+      }else if(follow==='focus'&&!review){
+        const day=localDay();
+        const next=dailyPlan(data,workspace.id,day).find(t=>!t.due||t.due<=day);
+        if(complete&&next)focus.current={task:next,day};
+        result={text:!complete?'Reconnect to verify this workspace.':
+          (next?'Let’s take one thing at a time. I’d start here in '+workspace.name+' · '+next.title+' ('+(next.due??'undated')+', '+next.priority+')':'I don’t see a due or undated task here. Want to get an idea out of your head? Try Brain dump.')+
+          (local?' Your selected '+local+' preference is in the daily plan.':'')+' Check Today for conflicts.'};
+      }else if(why){
         const reason=review ? 'I need your selection and confirmation before changing any task. The list uses the local snapshot for '+workspace.name+'.' :
+          priorFocus ? 'I look at overdue tasks first, then today, then undated tasks. Within each group I start with higher priority. “'+priorFocus.task.title+'” came first in that snapshot. Does it fit your day?' :
           !question ? 'What would you like me to explain?' :
           completion(question) ? 'I only match open tasks in this workspace. Today uses Ghana time and excludes overdue tasks. Check Plan for other dates or duplicate titles.' :
           'For “'+question+'”, my last reply was “'+(response?.text??'Preview closed.')+'”. Local commands use this workspace. Paid replies only receive your message and any note you select.';
@@ -161,11 +201,11 @@ export function Gai({ today,complete,openTasks,initialDump, workspace, data, cre
       } else result = reply(input, data, workspace.id);
       if (controller.signal.aborted) return;
       setResponse(result);
-      if(cloud && canSync){
+      if(cloud && canSync && !follow && !why){
         try{await saveCloud({question:input,answer:result.text})}
         catch{setCloud(undefined);notify('Sync paused. Last save unconfirmed. Reload saved chat to check.')}
       }
-      if (remember && ready) await store([...history, { question: input, answer: result.text }].slice(-20));
+      if (!follow && !why && remember && ready) await store([...history, { question: input, answer: result.text }].slice(-20));
       setInput('');
     } catch {
       if (!controller.signal.aborted) setResponse({ text: 'AI unavailable. Try local commands.' });
@@ -206,8 +246,9 @@ export function Gai({ today,complete,openTasks,initialDump, workspace, data, cre
     setResponse(undefined);
     try {
       await create(draft.entity, payload ?? { title: draft.title });
+      lastAction.current='Queued '+(draft.entity==='tasks'?'task':'goal')+' · '+String(payload?.title??draft.title)+'. Check sync in Plan.';
       setResponse({ text: 'Queued for sync. Check the sync status above.' });
-    } catch { setResponse({ text: 'Could not queue this item. Check the workspace before retrying.' }); }
+    } catch { lastAction.current='Queue unconfirmed. Check Plan.';setResponse({ text: 'Could not queue this item. Check the workspace before retrying.' }); }
     finally { confirming.current=false; setBusy(false); }
   }
 
@@ -271,10 +312,10 @@ export function Gai({ today,complete,openTasks,initialDump, workspace, data, cre
     {warning && <p role="alert">{warning}</p>}
     <details>
       <summary>Request history ({history.length})</summary>
-      <button disabled={!ready || pending || busy || !history.length} onClick={() => { setResponse(undefined); setQuestion(""); setTurns([]); void store([]); }}>Clear history</button>
+      <button disabled={!ready || pending || busy || !history.length} onClick={() => { setResponse(undefined); setQuestion(""); setTurns([]);focus.current=undefined;lastAction.current='';display(false); void store([]); }}>Clear history</button>
       {[...history].reverse().map((turn, i) => <p key={i}><b>{turn.question}</b><br/>{turn.answer}<br/>
         <button disabled={pending || busy || !!response?.draft} onClick={() => setInput(turn.question)}>Reuse</button>{' '}
-        <button disabled={pending || busy} onClick={() => {setTurns([]);if(!response?.draft){setQuestion("");setResponse(undefined)} void store(history.filter((_, j) => j !== history.length - i - 1))}}>Forget</button>
+        <button disabled={pending || busy} onClick={() => {setTurns([]);focus.current=undefined;lastAction.current='';display(false);if(!response?.draft){setQuestion("");setResponse(undefined)} void store(history.filter((_, j) => j !== history.length - i - 1))}}>Forget</button>
       </p>)}
     </details>
 
@@ -282,8 +323,8 @@ export function Gai({ today,complete,openTasks,initialDump, workspace, data, cre
       {!question && !turns.length && <div className="welcome"><Owl/><h2>What’s on your mind?</h2>
         <p>Ask about open tasks or start a goal. For a mix of ideas, open Actions → Brain dump.</p>
     {!remote && !response?.draft && <div className="prompts">
-      {['Summary','Add task','Create goal'].map(label=><button key={label} disabled={pending || busy}
-        onClick={()=>{setInput(label+(label==='Summary'?'':' ')); editor.current?.focus()}}>
+      {["What's next?",'Summary','All workspaces','Add task','Create goal'].map(label=><button key={label} disabled={pending || busy}
+        onClick={()=>{setInput(label+(label.endsWith('?')||label==='Summary'||label==='All workspaces'?'':' ')); editor.current?.focus()}}>
         {label}</button>)}
     </div>}
 
@@ -309,11 +350,12 @@ export function Gai({ today,complete,openTasks,initialDump, workspace, data, cre
                 <input name="title" aria-label="Goal title" required maxLength={160} defaultValue={response.draft.title}/>
                 <button disabled={busy}>Confirm creation</button>
               </form>}{' '}
-          <button disabled={busy} onClick={() => setResponse(undefined)}>Cancel</button>
+          <button disabled={busy} onClick={dismiss}>Cancel</button>
         </>}
         {!response.draft && !review && <button onClick={openTasks}>Open tasks</button>}
       </div>}
     </div>
+    {panel&&!dump&&complete&&<Across owned={owned} visit={visit} active={workspace.id} data={data} kv={kv}/>}
     {review && <fieldset disabled={busy} className="finishTasks">
       <legend>{workspace.name} · Review completion · {review.day} Ghana</legend>
       {review.rows.map(t=><label key={t.id}>
@@ -328,9 +370,9 @@ export function Gai({ today,complete,openTasks,initialDump, workspace, data, cre
     <div hidden={dump} className="composer"  onMouseDown={e=>{
       if(document.activeElement===editor.current && (e.target as Element).closest('label')) e.preventDefault();
     }}>
-      {available && (localCommand || intent || why || review) && <small>Local review · No AI charge</small>}
+      {available && (follow || localCommand || intent || why || review) && <small>Local review · No AI charge{follow||why?' · Not saved':''}</small>}
       {paid && <small>Paid · $3 monthly cap · Sends only this message{memory?' and selected note':''}</small>}
-    {available && <label><input type="checkbox" disabled={localCommand || !!intent || why || !!review || pending || busy || !!response?.draft}
+    {available && <label><input type="checkbox" disabled={!!follow || localCommand || !!intent || why || !!review || pending || busy || !!response?.draft}
       checked={paid} onChange={e => { setSol(false); choose(undefined); selectMemory(undefined); setRemote(e.target.checked); }} /> Use AI once · paid</label>}
     {available&&paid&&<p><label><input type="checkbox" disabled={pending} checked={sol} onChange={e=>setSol(e.target.checked)}/> Use GPT-6.2 Sol once instead of GPT-6 Luna</label></p>}
     <form style={{ display: 'flex', gap: 8 }} onSubmit={event => {

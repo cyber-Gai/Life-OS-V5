@@ -139,7 +139,9 @@ function Home({ session }: { session: Session }) {
       do { g = engine.generation; server = await fetchAll(supabase, w); } while ((engine.generation !== g || engine.busy) && ++tries < 3); // outbox changed mid-fetch => fetch again
       await exclusive(async () => {
         if (!current.current || my !== seq.current || engine.generation !== g || engine.busy) return;
+        await kv.del('data:'+w+':snapshotAt');
         await saveCache(kv, w, server);
+        await kv.set('data:'+w+':snapshotAt',Date.now());
       });
       await showLocal(w, my);
     } catch { /* keep the cached view */ }
@@ -195,6 +197,12 @@ function Home({ session }: { session: Session }) {
       if (wipe) { setData(emptyData()); setLoaded(''); setMuts([]); setWs(''); setWorkspaces([]); }
       setNote('Sign-out failed. Reconnect and retry before leaving this device.');
     }
+  }
+
+  function visit(id:string,goals:boolean){
+    if(!owned.some(w=>w.id===ws)||!owned.some(w=>w.id===id))return;
+    setWs(id);
+    navigate(goals?'goals':'agenda');
   }
 
   const batch=batches[ws]??blank;
@@ -297,7 +305,7 @@ function Home({ session }: { session: Session }) {
           setBatches(all=>({...all,[ws]:{...all[ws],items:(all[ws]?.items??[]).filter(i=>i.id!==id)}}));
         }} />}
       {tab === 'mail' && workspace && <Mail key={ws} workspace={ws} />}
-      {tab === 'gai' && workspace && loaded===ws && <Gai today={()=>navigate('agenda')} openTasks={()=>navigate('tasks')} complete={owned.some(w=>w.id===ws)?row=>exclusive(async()=>{
+      {tab === 'gai' && workspace && loaded===ws && <Gai owned={owned} visit={visit} today={()=>navigate('agenda')} openTasks={()=>navigate('tasks')} complete={owned.some(w=>w.id===ws)?row=>exclusive(async()=>{
         const [cache,queue]=await Promise.all([loadCache(kv,ws),outbox.list()]);
         if(!current.current || wsRef.current!==ws || !unchanged(row,cache.tasks,ws) ||
           queue.some(m=>m.workspaceId===ws && m.entity==='tasks' && m.entityId===row.id)) throw Error();
@@ -317,7 +325,7 @@ function Home({ session }: { session: Session }) {
         }} handoff={draft=>{passDraft(draft);navigate('finance')}}/>
       </Gai>}
       {tab === 'agenda' && agendaEnabled && workspace && loaded === ws &&
-        <Agenda talk={()=>navigate('gai')} context={owned.some(w=>w.id===ws)?kv:undefined} key={ws} homeVisit={homeVisit} uid={uid} workspace={workspace} data={data} act={act}
+        <Agenda owned={owned} visit={visit} talk={()=>navigate('gai')} context={owned.some(w=>w.id===ws)?kv:undefined} key={ws} homeVisit={homeVisit} uid={uid} workspace={workspace} data={data} act={act}
           log={(id, payload) => {
             if (wsRef.current !== ws) throw Error('Changed workspace');
             return engine.submit({entity:'habit_logs', kind:'create', entityId:id, workspaceId:ws, baseVersion:null, payload});

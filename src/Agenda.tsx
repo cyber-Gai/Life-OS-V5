@@ -1,3 +1,5 @@
+import {Across} from './Across';
+import type {AcrossProps} from './lib/across';
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { dayBounds, addDays, planningStart, planningZone, planningClock as clock } from './lib/dates';
 import { dailyPlan, localDay } from './lib/planner';
@@ -39,10 +41,10 @@ function download(uid:string, workspace:Workspace, data:Data) {
   setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }
 
-type Props = { talk:()=>void; context?:KV; homeVisit:number; uid:string; workspace:Workspace; data:Data; act:Actions;
+type Props = AcrossProps & { talk:()=>void; context?:KV; homeVisit:number; uid:string; workspace:Workspace; data:Data; act:Actions;
   log:(id:string,payload:Record<string,unknown>)=>Promise<unknown> };
 
-export function Agenda({talk,context,homeVisit,uid,workspace,data,act,log}:Props) {
+export function Agenda({owned,visit,talk,context,homeVisit,uid,workspace,data,act,log}:Props) {
   const [now,setNow] = useState(Date.now);
   const today = localDay(0,new Date(now));
   const [picked,pick] = useState('');
@@ -133,6 +135,7 @@ export function Agenda({talk,context,homeVisit,uid,workspace,data,act,log}:Props
         {focus && <button onClick={()=>jump('priorities')}>Review tasks</button>}
         {habit && <button onClick={()=>jump('routines')}>Check habit · {habit.title}</button>}
       </div>
+    <Across compact owned={owned} visit={visit} kv={context} active={workspace.id} data={data}/>
     </aside>}
     <form key={day} className="add capture" onSubmit={e=>{
       e.preventDefault();

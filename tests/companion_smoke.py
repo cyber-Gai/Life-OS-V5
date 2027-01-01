@@ -9,7 +9,7 @@ def handle(r):
     if url.startswith('http://127.0.0.1:4174/'):return r.continue_()
     if not url.startswith('https://fixture.invalid/'):return r.abort()
     if url.endswith('/ensure_default_workspaces'):
-        return r.fulfill(json=[dict(id='one',name='Personal',kind='personal',owner_id='fixture'),dict(id='two',name='Other')])
+        return r.fulfill(json=[dict(id='one',name='Personal',kind='personal',owner_id='fixture'),dict(id='two',name='Other'),dict(id='three',name='Study',owner_id='fixture')])
     if '/gai_conversation?' in url:
         assert 'eq.one' in url
         return r.fulfill(json=[row] if row['revision'] else [])
@@ -22,6 +22,8 @@ def handle(r):
         else:row['turns'].append(dict(question=body['question'],answer=body['answer']))
         row['revision']=str(len(calls))
         return r.fulfill(json=row['revision'])
+    if '/goals?' in url and 'eq.three' in url:
+        return r.fulfill(json=[dict(id='g',workspace_id='three',title='Practice',status='active',target_date='2020-01-01')])
     if r.request.method=='GET':return r.fulfill(json=[])
     raise AssertionError('Unexpected request')
 
@@ -59,6 +61,20 @@ with sync_playwright() as pw:
         p.get_by_role('button',name='Ask',exact=True).click()
         expect(p.get_by_label('Message Gai')).to_have_value('')
     a=start(320)
+    ask(a,'All workspaces')
+    panel=a.locator('.across')
+    expect(panel).to_contain_text('No snapshot')
+    expect(panel.get_by_role('button',name='Open Other')).to_have_count(0)
+    panel.get_by_role('button',name='Open Study').click()
+    expect(a.locator('.today')).to_be_visible()
+    a.get_by_role('button',name='Talk to Gai').click()
+    ask(a,'All workspaces')
+    expect(panel).to_contain_text('1 goals')
+    a.get_by_label('Workspace',exact=True).select_option('one')
+    expect(a.get_by_label('Message Gai')).to_be_visible()
+    ask(a,'What about the others?')
+    expect(panel).to_contain_text('1 goals')
+    assert a.evaluate('document.documentElement.scrollWidth<=innerWidth')
     ask(a,'summary')
     assert not calls
     resume(a)
@@ -67,6 +83,9 @@ with sync_playwright() as pw:
     b=start(1280)
     resume(b)
     expect(b.locator('.mine')).to_have_text('show my tasks')
+    ask(b,'What did I ask?')
+    expect(b.get_by_role('status')).to_contain_text('show my tasks')
+    assert len(calls)==1
     ask(b,'create goal Read')
     expect(b.get_by_label('Goal title')).to_be_visible()
     b.get_by_role('button',name='Cancel',exact=True).click()
