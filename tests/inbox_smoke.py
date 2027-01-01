@@ -1,6 +1,7 @@
 """Loopback-only synthetic workspace test. Never send requests to an external service."""
 import os
-from urllib.parse import urlparse
+from urllib.parse import urlparse,parse_qs
+notes={}
 from playwright.sync_api import sync_playwright,expect
 writes=[]
 ai_calls=[]
@@ -13,6 +14,25 @@ def handle(r):
     if url.netloc=='127.0.0.1:4174':
         return r.continue_()
     if url.netloc=='fixture.invalid':
+        if url.path.endswith('/private_thoughts'):
+            q=parse_qs(url.query)
+            if r.request.method=='POST':
+                row=r.request.post_data_json
+                assert row['actor']=='fixture' and row['workspace_id'] in ('one','two')
+                assert row['id'] not in notes
+                notes[row['id']]=dict(**row,revision='first',created_at='2027-01-01T12:00:00Z')
+                return r.fulfill(json={'id':row['id']})
+            assert q['actor']==['eq.fixture']
+            rows=[row for row in notes.values() if 'eq.'+row['workspace_id']==q['workspace_id'][0]]
+            if r.request.method=='GET':return r.fulfill(json=rows)
+            row=next(a for a in rows if q['id']==['eq.'+a['id']])
+            if q['revision']!=['eq.'+row['revision']]:return r.fulfill(json=[])
+            if r.request.method=='PATCH':
+                assert list(r.request.post_data_json)==['body']
+                row.update(**r.request.post_data_json,revision='edited')
+            elif r.request.method=='DELETE':del notes[row['id']]
+            else:raise AssertionError('Unexpected method')
+            return r.fulfill(json=[row])
         if url.path.endswith('/functions/v1/gai') and os.getenv('TEST_ORGANIZE'):
             body=r.request.post_data_json
             ai_calls.append(body)
@@ -166,9 +186,61 @@ with sync_playwright() as pw:
     expect(money.locator('option')).to_have_count(1)
     text.fill('Thought: A synthetic reflection')
     click('Review lines')
-    expect(items.last).to_contain_text('disappear on reload')
+    expect(items.last).to_contain_text('Session only until saved')
     expect(items.last.get_by_role('checkbox')).to_have_count(0)
+    assert not notes
+    p.once('dialog',lambda d:d.dismiss())
+    click('Save thought in Studies')
+    assert not notes
+    p.once('dialog',lambda d:d.accept())
+    click('Save thought in Studies')
+    expect(items).to_have_count(2)
+    expect(items.first.get_by_label('Type')).to_have_value('Idea')
+    p.once('dialog',lambda d:d.accept())
+    click('Save idea in Personal')
+    expect(items).to_have_count(1)
+    assert len(notes)==2
+    # Independent browser context with no shared device storage.
+    second=b.new_page(viewport=dict(width=320,height=720),service_workers='block')
+    second.context.route('**/*',handle)
+    second.add_init_script("""localStorage.setItem('sb-fixture-auth-token',JSON.stringify({
+      access_token:'fixture',refresh_token:'fixture',expires_at:Math.floor(Date.now()/1000)+3600,
+      user:{id:'fixture',email:'test@example.invalid'}}))""")
+    second.goto('http://127.0.0.1:4174/')
+    second.get_by_role('button',name='Life',exact=True).click()
+    second.locator('.thoughts > button').first.click()
+    expect(second.locator('.thoughts article')).to_contain_text('walking club')
+    assert second.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    second.close()
     p.reload()
+    click('Life')
+    p.locator('.thoughts > button').first.click()
+    expect(p.locator('.thoughts article')).to_have_count(1)
+    expect(p.locator('.thoughts')).to_contain_text('walking club')
+    expect(p.locator('.thoughts')).not_to_contain_text('synthetic reflection')
+    p.get_by_label('Workspace',exact=True).select_option('two')
+    p.locator('.thoughts > button').first.click()
+    expect(p.locator('.thoughts')).to_contain_text('synthetic reflection')
+    click('Edit')
+    p.get_by_label('Edit entry').fill('Synthetic edit')
+    click('Save changes')
+    expect(p.locator('.thoughts article')).to_contain_text('Synthetic edit')
+    p.set_viewport_size(dict(width=1280,height=810))
+    p.reload()
+    click('Life')
+    p.locator('.thoughts > button').first.click()
+    expect(p.locator('.thoughts article')).to_contain_text('Synthetic edit')
+    p.once('dialog',lambda d:d.dismiss())
+    click('Delete')
+    assert len(notes)==2
+    p.once('dialog',lambda d:d.accept())
+    click('Delete')
+    expect(p.locator('.thoughts article')).to_have_count(0)
+    assert len(notes)==1
+    p.set_viewport_size(dict(width=390,height=862))
+    p.get_by_label('Workspace',exact=True).select_option('other')
+    expect(p.locator('.thoughts')).to_have_count(0)
+    p.get_by_label('Workspace',exact=True).select_option('one')
     click('Gai')
     p.get_by_role('button',name='Actions',exact=True).click()
     expect(text).to_be_visible()

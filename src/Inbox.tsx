@@ -1,3 +1,4 @@
+import {saveThought} from './Thoughts';
 import {Organize} from './Organize';
 import { useState, useRef, useEffect } from 'react';
 import {
@@ -42,6 +43,19 @@ export function Inbox({ uid,ws, owned, batch, change, move, data, submit, handof
   const update = (id: string, edit: Partial<Item>) =>
     change({ ...batch, items: items.map((i) => (i.id === id ? { ...i, ...edit } : i)) });
   const selectedFor = (id: string) => items.filter((i) => i.chosen && route(i) === id);
+  async function save(item:Item,target:Workspace){
+    if(!owner||busy||lock.current||!owned.some(w=>w.id===target.id)||!item.title.trim())return;
+    if(!navigator.onLine){say('Reconnect before saving. This draft is temporary.');return}
+    if(!confirm('Save this private '+item.kind.toLowerCase()+' in '+target.name+' across devices?'))return;
+    lock.current=true;
+    change({...batch,busy:true});
+    let ok=false;
+    try{ok=await saveThought(item,uid,target.id)}catch{ /* Keep the original draft. */ }
+    const message=ok?'Saved in '+target.name+' · Life → Thoughts & Ideas.':'Save unconfirmed. Check Life in '+target.name+' before retrying. Draft kept for this session.';
+    change({...batch,busy:false,items:ok?items.filter(i=>i.id!==item.id):items,results:[message,...batch.results??[]]});
+    lock.current=false;
+    requestAnimationFrame(()=>resultsRef.current?.scrollIntoView({block:'center'}));
+  }
   async function approve(target: Workspace) {
     const selected = selectedFor(target.id);
     if (!owner || !owned.some((w) => w.id === target.id) || busy || lock.current || !selected.length) return;
@@ -149,7 +163,7 @@ export function Inbox({ uid,ws, owned, batch, change, move, data, submit, handof
         <p>
           Start with Task, Goal, Project, Milestone, Event, Habit, Thought, Idea, Income or Expense, then a
           colon. Try “Event: Run tomorrow 08:00”, “Habit: Stretch” or “Expense: GHS 12 Bus today”. Use today,
-          tomorrow or YYYY-MM-DD. Unclear lines, thoughts and ideas stay here for review.
+          tomorrow or YYYY-MM-DD. Save each thought or idea separately. Unconfirmed drafts disappear on reload.
         </p>
       </details>
       <div aria-live="polite">{notice}</div>
@@ -333,7 +347,11 @@ export function Inbox({ uid,ws, owned, batch, change, move, data, submit, handof
                     </div>
                   </details>
                 )}
-                {money ? (
+                {i.kind==='Thought'||i.kind==='Idea'?<>
+                  <small>Session only until saved. Find saved entries in Life → Thoughts &amp; Ideas.</small>
+                  {target&&owner?<button disabled={busy||!i.title.trim()||i.title.length>5000}
+                    onClick={()=>save(i,target)}>Save {i.kind.toLowerCase()} in {target.name}</button>:<small>Choose an owned workspace to save.</small>}
+                </>:money ? (
                   target?.id === ws &&
                   owner?.kind === 'personal' &&
                   import.meta.env.VITE_FINANCE === 'true' ? (
@@ -357,8 +375,8 @@ export function Inbox({ uid,ws, owned, batch, change, move, data, submit, handof
                   </label>
                 ) : (
                   <small>
-                    {['Review', 'Thought', 'Idea'].includes(i.kind)
-                      ? 'Session only. Thoughts and ideas disappear on reload. Change the type to Task or Goal to review and save it.'
+                    {i.kind==='Review'
+                      ? 'Session only. Choose a type before saving.'
                       : !target?'Choose a workspace to continue.':'Check title, date and required fields.'}
                   </small>
                 )}

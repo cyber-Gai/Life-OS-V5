@@ -235,3 +235,8 @@
 .organizer input[type=checkbox] { flex:none; width:20px; height:20px; accent-color:var(--green) }
 .organizer p { font-size:14px; line-height:1.5 }
 .organizer .link { margin-inline-start: 16px; min-height: 44px }
+.thoughts article{padding:16px 0;border-top:1px solid var(--rule)}
+.thoughts article p{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}
+.thoughts article div{display:flex;flex-wrap:wrap;gap:8px}
+.thoughts article button{width:auto;min-height:44px}
+.thoughts textarea{width:100%;margin-top:8px;padding:10px;resize:vertical;font-size:16px}

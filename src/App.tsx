@@ -1,3 +1,4 @@
+import {Thoughts} from './Thoughts';
 import {preferredSpace} from './lib/ownerTalk';
 import {canQueue,marker} from './lib/reminder';
 import {safeStep} from './lib/steps';
@@ -264,6 +265,7 @@ function Home({ session }: { session: Session }) {
           {tabs.map(t=><button key={t} className={'tab-'+t} onClick={()=>navigate(t)} aria-pressed={tab===t}>
             {t==='gai'?<Owl/>:<Icon name={t}/>}{t==='goals'?'Goals':t==='tasks'?'Tasks':'Gai'}
           </button>)}
+          <button onClick={()=>navigate('life')} aria-pressed={tab==='life'}>Life</button>
           {import.meta.env.VITE_MAIL_ENABLED === 'true' && <button onClick={()=>navigate('mail')} aria-pressed={tab==='mail'}>Gmail</button>}
 
         </nav>}
@@ -279,6 +281,7 @@ function Home({ session }: { session: Session }) {
         <button onClick={()=>navigate('gai')}><Icon name="layers"/>Review inbox · {batch.items.length}</button>
         <button onClick={()=>navigate('agenda')}><Icon name="date"/>Calendar &amp; habits</button>
         {import.meta.env.VITE_MAIL_ENABLED==='true'&&<button onClick={()=>navigate('mail')}>Gmail</button>}
+        {workspace&&owned.some(w=>w.id===ws)&&<Thoughts key={ws} uid={uid} space={workspace}/>}
         <h3>Planned</h3>
         <p>Journal, knowledge library, weekly review, automations, search and integrations.</p>
       </section>}
