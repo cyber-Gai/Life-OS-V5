@@ -10,7 +10,7 @@ export function timed(input:string,day:string,ws:string,data:Data):Timed|string|
  if(matches.length!==1||/\b(?:following|next|every|each|daily|weekly|repeat|or|instead|before|after|between|until|GMT|UTC|PST|EST)\b/i.test(line))return help;
  const [part,h,m,period]=matches[0];
  if(period?(+h<1||+h>12):(!m||+h>23))return help;
- const r=reminder(line.replace(part,' ').trim(),day);
+ const r=reminder(line.replace(part,' ').replace(/\s*,\s*(?=to |about )/i,' ').trim(),day,true);
  if(!r||typeof r==='string')return help;
  const hour=period?+h%12+(/pm/i.test(period)?12:0):+h;
  const when=r.due+'T'+String(hour).padStart(2,'0')+':'+(m||'00');

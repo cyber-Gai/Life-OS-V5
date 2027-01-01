@@ -364,7 +364,24 @@ function Home({ session }: { session: Session }) {
           }} />}
       {ws && loaded === ws && tab !== 'life' && tab !== 'finance' && tab !== 'mail' && tab !== 'agenda' && tab !== 'gai' && (tab === 'goals' ? <GoalsView key={ws} data={data} act={act} /> : <TasksView key={ws} data={data} act={act} />)}
       </div>
-      <footer>Life OS · build {__BUILD_ID__}</footer>
+      <footer>Life OS · build {__BUILD_ID__} <button onClick={async()=>{
+        if(!navigator.onLine)return alert('Connect first to check for updates.');
+        if(!confirm('Reload Life OS? Save your work first. Unsaved drafts will close.'))return;
+        try{
+          const reg=await navigator.serviceWorker?.getRegistration();
+          await reg?.update();
+          const next=reg?.installing??reg?.waiting;
+          if(next&&next.state!=='activated'){
+            await new Promise<void>((resolve,reject)=>{
+              const timeout=setTimeout(reject,15000);
+              next.addEventListener('statechange',()=>{
+                if(next.state==='activated'){clearTimeout(timeout);resolve()}
+              });
+            });
+          }
+          location.reload();
+        }catch{alert('Update not confirmed. Close Life OS and reopen it online.')}
+      }}>Check for updates</button></footer>
     </main>
   );
 }

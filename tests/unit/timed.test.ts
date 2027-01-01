@@ -20,3 +20,10 @@ it('matches only an exact unique active habit in scope',()=>{
  data.habits.push({...h,workspace_id:'a',id:'3'});
  expect(typeof ask()).toBe('string');
 });
+it('keeps purpose dates separate from the single trigger',()=>{
+ for(const phrase of ['on Sunday at 5pm to prepare for Monday at the studio.', 'Sunday at 5:00 PM, to prepare for Monday at the studio','to prepare for Monday at the studio on Sunday at 17:00']){
+  expect(make(phrase)).toMatchObject({title:'prepare for Monday at the studio',when:'2027-01-03T17:00'});
+ }
+ expect(make('today at 8pm to pack for tomorrow')).toMatchObject({title:'pack for tomorrow',when:'2027-01-01T20:00'});
+ for(const phrase of ['Sunday or Monday at 5pm to pack','Sunday at 5pm to pack on Monday','to prepare for Monday at 5pm','Sunday at 5pm to prepare for Monday at 7am'])expect(typeof make(phrase)).toBe('string');
+});

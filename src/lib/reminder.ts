@@ -13,7 +13,7 @@ const valid=(s:string)=>s.length>0&&s.length<=160-marker.length&&!unclear.test(s
   !/^(?:it|this|that|them|that task|this task|the task|do it|do that|follow-up · .*)[.!?]*$/i.test(s)&&
   !/[\x00-\x1f\u202a-\u202e\u2066-\u2069]/.test(s);
 export type Reminder={day:string;due:string;title:string};
-export function reminder(input:string,day:string){
+export function reminder(input:string,day:string,timedLabel=false){
   const s=input.trim().replace(/\s+/g,' ').replace(/[.!?]+$/,'').replace(/^(?:(?:can|could|would) you )?(?:please )?/i,'');
   if(/^(?:what did i ask you to remind me (?:about|of)|what are my (?:reminders|follow-ups)|(?:list|show)(?: me)?(?: my)? (?:reminders|follow-ups)|my reminders)$/i.test(s))return 'list';
   const m=/^(remind me|check (?:back |in )with me|set a reminder)\b *(.*)$/i.exec(s);
@@ -25,7 +25,9 @@ export function reminder(input:string,day:string){
   const due=token==='today'?day:token==='tomorrow'?addDays(day,1):
     days.includes(token)&&delta?addDays(day,delta):token;
   if(!a&&/^(?:(?:to|about) )?(?:next|this|every|last|each|on|by|at|in) /i.test(m[2]))return 'clarify';
-  if(!valid(title)||!isDay(due)||due<day||/^next$|^this$|^every$|^(?:to|about)$/i.test(title))return 'clarify';
+  // Only the already-separated label may refer to another day.
+  const checked=timedLabel?title.replace(/\bfor (?:today|tomorrow|sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/gi,'for plans'):title;
+  if(title.length>160-marker.length||!valid(checked)||!isDay(due)||due<day||/^next$|^this$|^every$|^(?:to|about)$/i.test(title))return 'clarify';
   return {day,due,title};
 }
 
