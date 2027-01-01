@@ -1,6 +1,8 @@
 import {Across} from './Across';
-import {followUp,type AcrossProps} from './lib/across';
-import {dailyPlan} from './lib/planner';
+import {recent,followUp,type AcrossProps} from './lib/across';
+import {planningClock,planningZone} from './lib/dates';
+import {agendaEnabled} from './lib/types';
+import {focusSlot,dailyPlan} from './lib/planner';
 import {completion,matches,unchanged} from './lib/complete';
 import type {Task} from './lib/types';
 import {localDay} from './lib/planner';
@@ -137,10 +139,23 @@ export function Gai({ owned,visit,today,complete,openTasks,initialDump, workspac
       let result: Reply;
       display(false);
       const priorFocus=focus.current;
-      if(!why)focus.current=undefined;
-      if(follow==='finished'&&!review){
+      const fresh=!!complete&&navigator.onLine&&recent(kv,workspace.id,Date.now());
+      const valid=priorFocus&&fresh&&localDay()===priorFocus.day&&unchanged(priorFocus.task,data.tasks,workspace.id);
+      if(!why&&follow!=='when'||!valid)focus.current=undefined;
+      if(follow==='context'&&!review){
+        result={text:'For focus I use open tasks and local events in '+workspace.name+'. '+(local?'You chose '+local+'s.':'No time preference selected.')+' Change this in Memory. Manage workspace summaries in Actions. These replies stay here.'};
+      }else if(follow==='when'&&!review){
+        if(!priorFocus)result={text:'I’m missing the task. Ask “What’s next?” and we’ll find a starting point.'};
+        else if(!valid||!agendaEnabled)result={text:'I can’t verify the task or schedule. Reconnect and check Today first.'};
+        else{
+          const slot=focusSlot(data,workspace.id,Date.now(),planningZone,local);
+          const window=local?'your '+local+' preference':'today’s daytime hours';
+          result={text:slot?'How about '+planningClock(slot.start)+' Ghana time for 30 minutes on “'+priorFocus.task.title+'”? That fits '+window+' and avoids local events here. Check your other plans first. Nothing booked.':
+            'I can’t fit 30 minutes into '+window+' around local events today. Want to check Today together?'};
+        }
+      }else if(follow==='finished'&&!review){
         if(!priorFocus||!complete)result={text:'Which task did you finish? Tell me “Complete task” followed by its title so we can check it together.'};
-        else if(localDay()!==priorFocus.day||!unchanged(priorFocus.task,data.tasks,workspace.id))
+        else if(!valid)
           result={text:'That suggestion is out of date. Let’s check Plan before changing anything.'};
         else{
           show({rows:[priorFocus.task],day:priorFocus.day});pick([]);
@@ -160,12 +175,13 @@ export function Gai({ owned,visit,today,complete,openTasks,initialDump, workspac
       }else if(follow==='focus'&&!review){
         const day=localDay();
         const next=dailyPlan(data,workspace.id,day).find(t=>!t.due||t.due<=day);
-        if(complete&&next)focus.current={task:next,day};
-        result={text:!complete?'Reconnect to verify this workspace.':
+        if(fresh&&next)focus.current={task:next,day};
+        result={text:!complete?'Reconnect to verify this workspace.':!fresh?'I haven’t verified this list recently. Reconnect and check Today before picking a task.':
           (next?'Let’s take one thing at a time. I’d start here in '+workspace.name+' · '+next.title+' ('+(next.due??'undated')+', '+next.priority+')':'I don’t see a due or undated task here. Want to get an idea out of your head? Try Brain dump.')+
-          (local?' Your selected '+local+' preference is in the daily plan.':'')+' Check Today for conflicts.'};
+          (local?' Your selected '+local+' preference is in the daily plan.':'')+(next?' Ask “When?” for a possible time.':'')};
       }else if(why){
         const reason=review ? 'I need your selection and confirmation before changing any task. The list uses the local snapshot for '+workspace.name+'.' :
+          priorFocus&&!valid?'That suggestion needs a fresh task check. Open Today first.':
           priorFocus ? 'I look at overdue tasks first, then today, then undated tasks. Within each group I start with higher priority. “'+priorFocus.task.title+'” came first in that snapshot. Does it fit your day?' :
           !question ? 'What would you like me to explain?' :
           completion(question) ? 'I only match open tasks in this workspace. Today uses Ghana time and excludes overdue tasks. Check Plan for other dates or duplicate titles.' :
@@ -352,7 +368,12 @@ export function Gai({ owned,visit,today,complete,openTasks,initialDump, workspac
               </form>}{' '}
           <button disabled={busy} onClick={dismiss}>Cancel</button>
         </>}
-        {!response.draft && !review && <button onClick={openTasks}>Open tasks</button>}
+        {!response.draft && !review && (['focus','when'].includes(followUp(question)??'')?
+          <button onClick={today}>Check Today</button>:<button onClick={openTasks}>Open tasks</button>)}
+        {!response.draft&&!review&&focus.current&&<button disabled={busy||pending} onClick={()=>{
+          focus.current=undefined;setResponse({text:'Suggestion cleared. Your task is unchanged.'});
+        }}>Clear suggestion</button>}
+        {local&&!review&&!response.draft&&<button onClick={()=>choose(undefined)}>Stop using {local} preference</button>}
       </div>}
     </div>
     {panel&&!dump&&complete&&<Across owned={owned} visit={visit} active={workspace.id} data={data} kv={kv}/>}

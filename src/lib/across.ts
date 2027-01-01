@@ -3,6 +3,18 @@ import type {KV} from './kv';
 import {dayBounds,planningZone} from './dates';
 import {expandAll} from './recurrence';
 
+// The account-scoped KV instance lives only as long as Home. Never persist freshness.
+const refreshed=new WeakMap<KV,Map<string,number>>();
+export function markSnapshot(kv:KV,id:string,at?:number){
+  const times=refreshed.get(kv)??new Map<string,number>();
+  refreshed.set(kv,times);
+  if(at===undefined)times.delete(id);else times.set(id,at);
+}
+export function recent(kv:KV,id:string,now:number){
+  const at=refreshed.get(kv)?.get(id);
+  return at!==undefined&&at<=now&&now-at<900000;
+}
+
 export type AcrossProps={owned:Workspace[];visit:(id:string,plan:boolean)=>void};
 type Counts={due:number;late:number;goals:number;milestones:number;events:number|null};
 export type Snapshot={space:Workspace;age?:number;counts?:Counts};
@@ -33,14 +45,14 @@ export async function snapshots(kv:KV,owned:Workspace[],active:string,data:Data,
     const row:Snapshot={space};
     const key='data:'+space.id+':';
     try{
-      const at=await kv.get<number>(key+'snapshotAt');
+      const at=refreshed.get(kv)?.get(space.id);
       const [tasks,goals,milestones,events]=await Promise.all([
         kv.get<Data['tasks']>(key+'tasks'),kv.get<Data['goals']>(key+'goals'),
         kv.get<Data['milestones']>(key+'milestones'),kv.get<Data['events']>(key+'events')
       ]);
       if(tasks&&goals&&milestones){
         row.counts=counts(space.id===active?data:{tasks,goals,milestones,events:events!},space.id,day);
-        if(at && at<=now && at===await kv.get<number>(key+'snapshotAt'))row.age=Math.floor((now-at)/60000);
+        if(at && at<=now && at===refreshed.get(kv)?.get(space.id))row.age=Math.floor((now-at)/60000);
       }
     }catch{ /* fail closed on missing storage */ }
     rows.push(row);
@@ -56,6 +68,8 @@ export function followUp(input:string){
   if(/^(what did (we|i|you) (just )?(do|change|queue|complete|cancel)|did (it|that|they) (work|save|sync)|what happened)$/.test(s))return 'status';
   if(/^(what did we talk about|what were we (discussing|talking about)|what did i (just )?(ask|say)|where were we)$/.test(s))return 'recap';
   if(/^(what('s| is) next|what should i (do|focus on)( next)?|plan my day)$/.test(s))return 'focus';
+  if(/^(when|when should i (do|start) (it|that)|what time|find (me )?a time)$/.test(s))return 'when';
+  if(/^(what (context|memory) are you using|what do you remember about me)$/.test(s))return 'context';
   if(/^(i (just )?(finished|did|completed) (it|that)|done|mark (it|that) (as )?done|complete (it|that))$/.test(s))return 'finished';
   if(/^(hi|hello|hey)( gai)?$|^(i'm overwhelmed|i feel overwhelmed|where do i start|help me get started)$/.test(s))return 'focus';
   if(/^(do (it|that)( again)?|mark (it|them) (as )?done|complete (it|them)|yes|confirm|repeat that)$/.test(s))return 'clarify';

@@ -198,6 +198,12 @@ with sync_playwright() as pw:
         note.fill('Evenings')
         click('Save memory')
         expect(page.get_by_text('Delete memory')).to_be_enabled()
+        page.get_by_label('Use my evening preference',exact=False).check()
+        ask('What context are you using?')
+        expect(page.get_by_role('status')).to_contain_text('You chose evenings')
+        click('Stop using evening preference')
+        ask('What context are you using?')
+        expect(page.get_by_role('status')).to_contain_text('No time preference selected')
         if os.getenv('TEST_AI'):
             page.get_by_label('Use AI',exact=False).check()
             page.get_by_label('Share this saved note',exact=False).check()

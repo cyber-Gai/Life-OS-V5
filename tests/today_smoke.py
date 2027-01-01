@@ -75,6 +75,8 @@ with sync_playwright() as pw:
     expect(page.get_by_role('status')).to_contain_text('Collect the map')
     ask('Why?')
     expect(page.get_by_role('status')).to_contain_text('overdue tasks first')
+    ask('When?')
+    expect(page.get_by_role('status')).to_contain_text('Nothing booked')
     ask('I finished it')
     expect(page.locator('.finishTasks')).to_contain_text('Collect the map')
     expect(page.locator('.finishTasks input:checked')).to_have_count(0)

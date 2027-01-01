@@ -1,5 +1,5 @@
 import {it,expect,vi} from 'vitest';
-import {counts,snapshots,followUp} from '../../src/lib/across';
+import {counts,snapshots,followUp,markSnapshot,recent} from '../../src/lib/across';
 import {emptyData,type Data} from '../../src/lib/types';
 import type {KV} from '../../src/lib/kv';
 
@@ -12,9 +12,11 @@ const data={...emptyData(),tasks:[b,{...b,due:'2027-01-03'},{...b,done:true},{..
 function fixture(){
  const store=new Map<string,unknown>();
  for(const [key,value] of Object.entries(data))store.set('data:b:'+key,value);
- store.set('data:b:snapshotAt',now-900000);
+
  const get=vi.fn(async(key:string)=>store.get(key));
- return {get,store,read:(id='a',spaces=owner)=>snapshots({get} as unknown as KV,spaces,id,emptyData(),day,now)};
+ const kv={get} as unknown as KV;
+ markSnapshot(kv,'b',now-900000);
+ return {kv,get,store,read:(id='a',spaces=owner)=>snapshots(kv,spaces,id,emptyData(),day,now)};
 }
 it('filters mixed rows, Ghana midnight, finished items and inactive goals',()=>{
  expect(counts(data,'b',day)).toEqual({due:1,late:1,goals:1,milestones:1,events:1});
@@ -44,4 +46,15 @@ it('recognizes bounded follow-ups without swallowing named tasks',()=>{
  expect(followUp('Did it sync?')).toBe('status');
  expect(followUp('Mark them done')).toBe('clarify');
  expect(followUp('Mark Pack done')).toBeUndefined();
+});
+
+it('expires context after 15 minutes, cache replacement or a new session',()=>{
+ const {kv}=fixture();
+ expect(recent(kv,'b',now)).toBe(false);
+ markSnapshot(kv,'b',now);
+ expect(recent(kv,'b',now)).toBe(true);
+ expect(recent({...kv},'b',now)).toBe(false);
+ expect(recent(kv,'a',now)).toBe(false);
+ markSnapshot(kv,'b');
+ expect(recent(kv,'b',now)).toBe(false);
 });

@@ -1,3 +1,4 @@
+import {markSnapshot} from './lib/across';
 import { unchanged } from './lib/complete';
 import { Inbox } from './Inbox';
 import {blank,type Batch,type MoneyDraft} from './lib/inbox';
@@ -139,9 +140,9 @@ function Home({ session }: { session: Session }) {
       do { g = engine.generation; server = await fetchAll(supabase, w); } while ((engine.generation !== g || engine.busy) && ++tries < 3); // outbox changed mid-fetch => fetch again
       await exclusive(async () => {
         if (!current.current || my !== seq.current || engine.generation !== g || engine.busy) return;
-        await kv.del('data:'+w+':snapshotAt');
+        markSnapshot(kv,w);
         await saveCache(kv, w, server);
-        await kv.set('data:'+w+':snapshotAt',Date.now());
+        markSnapshot(kv,w,Date.now());
       });
       await showLocal(w, my);
     } catch { /* keep the cached view */ }
