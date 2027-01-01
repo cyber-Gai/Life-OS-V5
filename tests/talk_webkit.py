@@ -31,15 +31,25 @@ with sync_playwright() as pw:
         editor.fill('Hi Gai')
         p.wait_for_timeout(180)
         if width<500:
-            for offset,h in [(0,500),(90,335),(210,318),(24,353),(0,365)]:
-                p.evaluate("""([y,h])=>{
+            p.evaluate("document.body.style.minHeight='1700px'")
+            for offset,h,scroll in [(0,500,0),(90,335,140),(210,318,240),(24,353,100),(0,810,0),(100,360,114),(0,365,0)]:
+                p.evaluate("""([y,h,scroll])=>{
+                  window.scrollTo({top:scroll,behavior:'instant'})
+                  Object.defineProperty(visualViewport,'pageTop',{configurable:true,get:()=>window.scrollY+y})
                   Object.defineProperty(visualViewport,'height',{configurable:true,value:h})
                   Object.defineProperty(visualViewport,'offsetTop',{configurable:true,value:y})
                   visualViewport.dispatchEvent(new Event('scroll'))
                   visualViewport.dispatchEvent(new Event('resize'))
-                }""",[offset,h])
+                }""",[offset,h,scroll])
                 p.wait_for_timeout(120)
-                for control in [editor,switch]:
+                expect(editor).to_be_focused()
+                expect(editor).to_have_value('Hi Gai')
+                if scroll:assert p.evaluate('window.scrollY')>0,(scroll,p.evaluate('[scrollY,document.documentElement.scrollHeight,innerHeight,document.body.scrollTop]'))
+                if h==810:
+                    expect(p.locator('.chatRoom.typing')).to_have_count(0)
+                    continue
+                for control in [editor,switch,p.locator('.chatRoom header')]:
+
                     box=control.bounding_box()
                     assert box['y']>=offset and box['y']+box['height']<=h+offset+1,(width,offset,h,box)
                 assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
@@ -60,6 +70,12 @@ with sync_playwright() as pw:
         expect(p.locator('.theirs').first).to_contain_text('How’s your day')
         assert len(calls)==before+1 and set(calls[-1])=={'message','rid','workspace'}
         assert calls[-1]['message']=='Explain the blue sky'
+        if width<500:
+            thread=p.get_by_role('region',name='Conversation')
+            thread.evaluate('(el)=>el.scrollTop=0')
+            expect(editor).to_be_visible()
+            assert editor.bounding_box()['y']+editor.bounding_box()['height']<=366
+            thread.evaluate('(el)=>el.scrollTop=el.scrollHeight')
         p.screenshot(path='../webkit-'+str(width)+'.png')
         editor.fill('My bank account')
         p.get_by_role('button',name='Ask',exact=True).tap()

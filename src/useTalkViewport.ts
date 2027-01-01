@@ -20,11 +20,12 @@ export function useTalkViewport(room:RefObject<HTMLElement>,stream:RefObject<HTM
       const pinned=thread&&thread.scrollHeight-thread.scrollTop-thread.clientHeight<48;
       el.classList.toggle('typing',keyboard);
       if(keyboard){
-        const top=Math.max(0,view?.offsetTop??0);
+        // Absolute document coordinates. pageTop already includes Safari's
+        // visual pan and document scroll. Never correct it again using a
+        // fixed element's bounding rect during the keyboard animation.
+        const top=view?.pageTop ?? window.scrollY;
         el.style.height=Math.floor(h)+'px';
-        el.style.top=top+'px';
-        const drift=top-el.getBoundingClientRect().top;
-        if(Math.abs(drift)>1)el.style.top=(top+drift)+'px';
+        el.style.top=Math.max(0,top)+'px';
       }else{
         el.style.removeProperty('top');
         const dock=document.querySelector('.dock');
@@ -35,8 +36,7 @@ export function useTalkViewport(room:RefObject<HTMLElement>,stream:RefObject<HTM
       if(pinned&&thread&&!dump)thread.scrollTop=thread.scrollHeight;
     }
     function queue(){
-      cancelAnimationFrame(frame);
-      frame=requestAnimationFrame(measure);
+      if(!frame)frame=requestAnimationFrame(()=>{frame=0;measure()});
       clearTimeout(timer);timer=window.setTimeout(measure,320);
     }
     const observer=new ResizeObserver(queue);
