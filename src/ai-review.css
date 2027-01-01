@@ -1,0 +1,7 @@
+dialog.aiReview{width:min(29rem,92vw);max-height:80dvh;overflow:auto;color:var(--ink);background:var(--paper,#fffdf7);border:1px solid currentColor;border-radius:20px;padding:18px;box-sizing:border-box}
+.aiReview::backdrop{background:#071e23a6}
+.aiReview h2{margin:0;font-size:1.2rem}
+.aiReview pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;unicode-bidi:plaintext;padding:10px;background:#69978d26;border-radius:10px}
+.aiReview .reviewControls{margin-top:16px;display:flex;flex-wrap:wrap;gap:6px}
+.aiReview button{min-height:44px}
+[data-theme=dark] dialog.aiReview{background:#122b2b;color:#f4f3e9}

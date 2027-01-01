@@ -1,3 +1,4 @@
+import {AiReview,type SelectedNote} from './AiReview';
 import {memoryRequest,type Request} from './lib/memoryTalk';
 import {listen,type Cue} from './lib/listen';
 import {stepRequest,steps,namedTask,type Source} from './lib/steps';
@@ -49,7 +50,8 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
   const confirming = useRef(false);
   const [request,requestNote]=useState<Request>();
   const noteIntent=memoryRequest(input);
-  const [memory, selectMemory] = useState<string>();
+  const [memory, selectMemory] = useState<SelectedNote>();
+  const [preview,previewAI]=useState(false);
   const [sol,setSol]=useState(false);
   const [remote, setRemote] = useState(false);
   const [pending, setPending] = useState(false);
@@ -139,7 +141,10 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
     finally{setBusy(false)}
   }
 
-  async function ask() {
+  async function ask(approved=false) {
+    if(active.current)return;
+    if(paid&&!approved){previewAI(true);return}
+    if(approved&&(!paid||!navigator.onLine))return;
     if (!input.trim() || busy || pending || response?.draft) return;
     const controller = new AbortController();
     active.current = controller;
@@ -244,9 +249,13 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
         }
       }else if (paid && available) {
         const { data: answer, error } = await supabase.functions.invoke('gai', {
-          body: { workspace: workspace.id, message: input, rid: crypto.randomUUID(), ...(sol?{sol:true}:{}), ...(memory ? {memory} : {}) },
+          body: { workspace: workspace.id, message: input, rid: crypto.randomUUID(), ...(sol?{sol:true}:{}), ...(memory ? {memory:memory.revision} : {}) },
           signal: controller.signal,
         });
+        if(error?.context?.status===429){
+          setResponse({text:'The request or spending limit has been reached. Nothing retried. You can still use local chat.'});
+          return;
+        }
         if (error || typeof answer?.text !== 'string') throw Error();
         const draft = answer.draft;
         if (draft && (!['tasks','goals'].includes(draft.entity) || typeof draft.title !== 'string'
@@ -263,7 +272,7 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
       if (!result.chat && !follow && !why && remember && ready) await store([...history, { question: input, answer: result.text }].slice(-20));
       setInput('');
     } catch {
-      if (!controller.signal.aborted) setResponse({ text: 'AI unavailable. Try local commands.' });
+      if (!controller.signal.aborted) setResponse({ text: 'AI unavailable. A sent request may count toward the limit. Nothing retried.' });
     } finally {
       if (active.current === controller) {
         active.current = undefined;
@@ -343,6 +352,10 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
     if(!dump && stream.current) stream.current.scrollTop=tools.current?.open && (!question||request)?0:stream.current.scrollHeight;
   },[question,response,dump,recap]);
   return <section ref={room} className="gai chatRoom">
+    {preview&&paid&&<AiReview message={input} sol={sol} memory={memory} saving={!!cloud||remember}
+      cancel={()=>{previewAI(false);setRemote(false);setSol(false);selectMemory(undefined)}}
+      edit={()=>{previewAI(false);editor.current?.focus()}}
+      send={()=>{previewAI(false);void ask(true)}}/>}
     <header className="gaiIntro"><Owl/><h1>Gai</h1>
       <button disabled={busy||pending||!!review||!!response?.draft} onClick={today}>Today</button>
       <button title="Ask Gai" aria-pressed={!dump} onClick={()=>{requestNote(undefined);mode(false);if(tools.current)tools.current.open=false}}>Talk</button>
@@ -462,7 +475,7 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
     }}>
       <input ref={editor} aria-label="Message Gai" placeholder="Message Gai…" maxLength={200} disabled={pending || busy || !!response?.draft}
         style={{ flex: 1, minWidth: 0, padding: 10 }} value={input} onChange={e => setInput(e.target.value)} />
-      <button disabled={pending || busy || !input.trim() || !!response?.draft}>{paid ? 'Send to AI' : 'Ask'}</button>
+      <button disabled={pending || busy || !input.trim() || !!response?.draft}>{paid ? 'Review AI request' : 'Ask'}</button>
       {pending && <button type="button" onClick={() => {
         active.current?.abort();
         active.current = undefined;

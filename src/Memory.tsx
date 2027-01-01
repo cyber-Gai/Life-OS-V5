@@ -1,3 +1,4 @@
+import type {SelectedNote} from './AiReview';
 import {reviewNote,type Request} from './lib/memoryTalk';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from './lib/supabase';
@@ -7,7 +8,7 @@ import { preference, type Preference } from './lib/planner';
 type Note = { revision: string; note: string | null };
 export function Memory({ request,name,close,workspace, remote, selected, select, pending, local, choose }: {
   request?:Request;name:string;close:()=>void;
-  local?:Preference; choose:(value?:Preference)=>void; workspace: string; remote: boolean; selected?: string; select: (revision?: string) => void; pending: boolean;
+  local?:Preference; choose:(value?:Preference)=>void; workspace: string; remote: boolean; selected?: SelectedNote; select: (note?: SelectedNote) => void; pending: boolean;
 }) {
   const [opened,setOpened] = useState(false);
   const [saved, setSaved] = useState<Note>();
@@ -131,8 +132,8 @@ export function Memory({ request,name,close,workspace, remote, selected, select,
     {!remote && period && <p><label><input type="checkbox" checked={local===period}
       onChange={e=>choose(e.target.checked?period:undefined)}/> Use my {period} preference for this local plan</label></p>}
     {remote && ready && saved?.note && draft === saved.note &&
-      <p><label><input type="checkbox" disabled={pending} checked={selected === saved.revision}
-        onChange={e => select(e.target.checked ? saved.revision : undefined)} />
+      <p><label><input type="checkbox" disabled={pending} checked={selected?.revision === saved.revision}
+        onChange={e => select(e.target.checked && saved.note ? {revision:saved.revision,note:saved.note} : undefined)} />
         Share this saved note with the model once · <b>{saved.note}</b></label></p>}
   </>;
 }
