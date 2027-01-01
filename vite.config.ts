@@ -27,7 +27,7 @@ export default defineConfig(({ mode }) => {
         icons: [{ src: 'gai-192.png', sizes: '192x192', type: 'image/png' }, { src: 'gai-512.png', sizes: '512x512', type: 'image/png' },
           { src: 'gai-mask.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }] },
       // App shell only. API responses (user data) are never put in the service-worker cache.
-      workbox: { globPatterns: ['**/*.{js,css,html,woff2,svg}'], navigateFallback: 'index.html', navigateFallbackDenylist: [/\/(?:mail|calendar)-return\.html(?:\?|$)/], runtimeCaching: [], cleanupOutdatedCaches: true },
+      workbox: { ...(env.VITE_PUSH_PUBLIC ? {importScripts:['./pilot-push.js']} : {}), globPatterns: ['**/*.{js,css,html,woff2,svg}'], navigateFallback: 'index.html', navigateFallbackDenylist: [/\/(?:mail|calendar)-return\.html(?:\?|$)/], runtimeCaching: [], cleanupOutdatedCaches: true },
     })],
   };
 });

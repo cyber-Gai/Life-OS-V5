@@ -1,3 +1,4 @@
+import {PushPilot} from './PushPilot';
 import {Thoughts} from './Thoughts';
 import {preferredSpace} from './lib/ownerTalk';
 import {canQueue,marker} from './lib/reminder';
@@ -277,6 +278,7 @@ function Home({ session }: { session: Session }) {
       </div>}
       {tab==='life'&&<section className="life">
         <h1>Life</h1>
+        {import.meta.env.VITE_PUSH_PUBLIC&&owned.some(w=>w.id===ws)&&<PushPilot key={uid} uid={uid}/>}
         <h3>In {workspace?.name}</h3>
         <button onClick={()=>navigate('gai')}><Icon name="layers"/>Review inbox · {batch.items.length}</button>
         <button onClick={()=>navigate('agenda')}><Icon name="date"/>Calendar &amp; habits</button>

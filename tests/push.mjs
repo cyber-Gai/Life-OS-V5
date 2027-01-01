@@ -1,0 +1,28 @@
+import {PGlite} from '@electric-sql/pglite';
+import {readFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+const db=new PGlite();
+await db.exec(`
+create role authenticated; create role anon;create role service_role;
+create schema auth;create table auth.users(id uuid primary key);
+create function auth.uid() returns uuid language sql stable as $$select current_setting('fixture.actor')::uuid$$;
+grant usage on schema auth,public to authenticated;
+`);
+const people=[crypto.randomUUID(),crypto.randomUUID()];
+for(const person of people)await db.query('insert into auth.users values ($1)',[person]);
+await db.exec(readFileSync('release/push/pilot.sql','utf8'));
+const id=people[0];
+await db.query("insert into push_device values ($1,'fixture')",[id]);
+const schedule=()=>db.query("insert into push_alarm values ($1,'fixture','test',now(),null)",[id]);
+await schedule();await assert.rejects(schedule());
+await db.exec('set role authenticated');
+await assert.rejects(db.query('select * from push_device'));
+await assert.rejects(db.query('select claim_push($1)',[id]));
+await db.exec('reset role');
+const claim=async user=>(await db.query('select * from claim_push($1)',[user])).rows.length;
+assert.equal(await claim(people[1]),0);
+assert.deepEqual(await Promise.all([claim(id),claim(id)]),[1,0]);
+await db.exec('delete from push_device');
+assert.equal((await db.query('select * from push_alarm')).rows.length,0);
+console.log('push isolation, dedupe, cancellation passed');
+await db.close();
