@@ -25,6 +25,7 @@ function setup() {
     expect(u.href).toBe('https://calendarmcp.googleapis.com/mcp/v1self');
     expect(init?.method).toBe('POST');
     const rpc=JSON.parse(String(init?.body));calls.push(rpc);
+    if(state.mode===rpc.method)return new Response('private fixture',{status:403});
     const wrap=(result:object)=>({jsonrpc:'2.0',id:rpc.id,result});
     if(rpc.method==='initialize')return Response.json(wrap({protocolVersion:'2025-06-18',capabilities:{tools:{}}}),{headers:{'Mcp-Session-Id':'fixture'}});
     const headers=new Headers(init?.headers);
@@ -93,6 +94,10 @@ it('uses only explicit, bounded read-only previews and never accepts a Calendar 
   expect(f.calls[2].params).toEqual({name:'list_events',arguments:{startTime:f.day+'T00:00:00',endTime:f.next+'T00:00:00',timeZone:'Africa/Accra',pageSize:25,orderBy:'startTime',eventType:['DEFAULT','OUT_OF_OFFICE','FOCUS_TIME']}});
   f.state.mode='sse';
   expect((await f.call(req)).events).toEqual(result.events);
+  for(const [mode,category] of Object.entries({'initialize':'preview_initialize','notifications/initialized':'preview_ack','tools/call':'preview_tool',shared:'preview_format'})){
+    f.state.mode=mode;
+    expect(await f.call(req)).toEqual({status:400,category});
+  }
   for(const mode of ['shared','approval']){f.state.mode=mode;expect((await f.call(req)).status).toBe(400)}
   const mail=mailHandler({...env,MAIL_ENABLED:'true',MAIL_ORIGIN:origin,MAIL_KEY:btoa('m'.repeat(32)),
     MAIL_REDIRECT:origin+'/mail-return.html',MAIL_CLIENT_ID:'mail',MAIL_CLIENT_SECRET:'mail'},f.send);

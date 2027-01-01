@@ -36,7 +36,12 @@ type Stamp={date?:string;dateTime?:string};
 type Event={start?:Stamp;end?:Stamp;summary?:string;status?:string};
 const date=(s:string)=>/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
 const instant=(s?:string)=>s&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(s)?Date.parse(s):NaN;
+export class PreviewFailure extends Error {
+ constructor(readonly category:'preview_date'|'preview_initialize'|'preview_ack'|'preview_tool'|'preview_format',readonly status?:number){super(category)}
+}
 export async function primaryDay(call:Call,access:string,day:string){
+ let stage:PreviewFailure['category']='preview_date';
+ try{
  const start=Date.parse(day);
  if(!date(day)||Math.abs(start-Date.now())>91*86400000)throw Error();
  // Accra is UTC year-round throughout this preview window.
@@ -44,22 +49,26 @@ export async function primaryDay(call:Call,access:string,day:string){
  const headers:Record<string,string>={Authorization:'Bearer '+access,Accept:'application/json, text/event-stream','Content-Type':'application/json'};
  async function post(method:string,params:object,id?:number){
    const response=await call(endpoint,{method:'POST',headers:{...headers},body:JSON.stringify({jsonrpc:'2.0',id,method,params})});
-   if(!response.ok)throw Error();
+   if(!response.ok)throw new PreviewFailure(stage,response.status);
    return response;
  }
+ stage='preview_initialize';
  const initial=await post('initialize',{protocolVersion:versions[0],capabilities:{},clientInfo:{name:'Life OS Calendar',version:'1.0.0'}},1);
  const init=await resultOf(initial,1);
  if(!versions.includes(init.protocolVersion)||!init.capabilities?.tools)throw Error();
  headers['MCP-Protocol-Version']=init.protocolVersion;
  const session=initial.headers.get('Mcp-Session-Id');
  if(session)headers['Mcp-Session-Id']=session;
+ stage='preview_ack';
  const ack=await post('notifications/initialized',{});
  if(ack.status!==202)throw Error();
  // Omit calendarId. Google defaults to primary. Never list or accept calendars.
+ stage='preview_tool';
  const result=await resultOf(await post('tools/call',{name:'list_events',arguments:{
    startTime:day+'T00:00:00',endTime:tomorrow+'T00:00:00',timeZone:'Africa/Accra',
    pageSize:25,orderBy:'startTime',eventType:['DEFAULT','OUT_OF_OFFICE','FOCUS_TIME']
  }},2),2);
+ stage='preview_format';
  const page=result.structuredContent??(result.content?.length===1&&result.content[0].type==='text'?JSON.parse(result.content[0].text):null);
  if(!page||!Array.isArray(page.events)||(page.accessRole&&page.accessRole!=='owner'))throw Error();
  const events=page.events.slice(0,25).flatMap((e:Event)=>{
@@ -72,4 +81,7 @@ export async function primaryDay(call:Call,access:string,day:string){
    return [{title,start:new Date(x).toISOString(),end:new Date(z).toISOString(),allDay:false}];
  });
  return {events,limited:!!page.nextPageToken||page.events.length>25};
+ }catch(error){
+   throw error instanceof PreviewFailure?error:new PreviewFailure(stage);
+ }
 }

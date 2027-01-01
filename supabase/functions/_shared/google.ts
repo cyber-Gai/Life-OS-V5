@@ -1,4 +1,4 @@
-import { primaryDay } from './primary.ts';
+import { primaryDay, PreviewFailure } from './primary.ts';
 type Env = Record<string,string|undefined>;
 const mailScope = 'https://www.googleapis.com/auth/gmail.readonly';
 const gmail = 'https://gmail.googleapis.com/gmail/v1/users/me/';
@@ -169,6 +169,13 @@ export function googleHandler(kind:'calendar'|'mail', env:Env, send = fetch) {
       const selected = await open(session.id,b.selection);
       const message = await read(session.access,'messages/'+selected.id+'?format=full&fields=snippet');
       return respond(200,{snippet:clean(message.snippet,400)});
-    } catch { return respond(400); }
+    } catch(error) {
+      if(calendar && action==='events'){
+        const category=error instanceof PreviewFailure?error.category:'preview_handle';
+        console.warn(category,error instanceof PreviewFailure?error.status??0:0);
+        return respond(400,{category});
+      }
+      return respond(400);
+    }
   };
 }
