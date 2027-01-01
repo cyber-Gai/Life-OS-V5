@@ -108,6 +108,12 @@ with sync_playwright() as pw:
     ask(b,'What did I ask?')
     expect(b.get_by_role('status')).to_contain_text('show my tasks')
     assert len(calls)==1
+    ask(b,'Check back with me Friday')
+    if b.get_by_label('Follow-up date').count():
+        b.get_by_role('button',name='Cancel',exact=True).click()
+    ask(b,'Remind me tomorrow to sketch')
+    expect(b.get_by_label('Follow-up title')).to_have_value('sketch')
+    b.get_by_role('button',name='Cancel',exact=True).click()
     ask(b,'Can we talk?')
     ask(b,'Just listen')
     ask(b,'My afternoon was complicated')
@@ -154,6 +160,9 @@ with sync_playwright() as pw:
     assert not row['turns']
     a.get_by_label('Workspace',exact=True).select_option('two')
     expect(a.get_by_text('Continue & save across devices')).to_have_count(0)
+    ask(a,'Remind me tomorrow to sketch')
+    expect(a.get_by_role('status')).to_contain_text('workspace you own')
+    expect(a.get_by_label('Follow-up date')).to_have_count(0)
     ask(a,'Recap')
     expect(recap).to_have_count(0)
     ask(b,'Remember mornings')

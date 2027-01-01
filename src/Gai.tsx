@@ -1,8 +1,9 @@
+import {reminder,pendingReminders,marker,type Reminder} from './lib/reminder';
 import {AiReview,type SelectedNote} from './AiReview';
 import {memoryRequest,type Request} from './lib/memoryTalk';
 import {listen,type Cue} from './lib/listen';
 import {stepRequest,steps,namedTask,type Source} from './lib/steps';
-type Answer=Reply & {source?:Source;cue?:Cue;chat?:boolean};
+type Answer=Reply & {reminder?:Reminder;source?:Source;cue?:Cue;chat?:boolean};
 import {Recap} from './Recap';
 import {Across} from './Across';
 import {snapshots,recent,followUp,type AcrossProps} from './lib/across';
@@ -30,7 +31,8 @@ const memoryEnabled=(import.meta.env.VITE_GAI_MEMORY === 'true' || (import.meta.
 const available = import.meta.env.VITE_GAI_ENABLED === 'true';
 type Turn = { question: string; answer: string };
 
-export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDump, workspace, data, create, kv, children }: AcrossProps & {
+export function Gai({ createReminder,createStep,owned,visit,today,complete,openTasks,initialDump, workspace, data, create, kv, children }: AcrossProps & {
+  createReminder:(r:Reminder)=>Promise<void>;
   createStep:(source:Source,payload:Record<string,unknown>)=>Promise<void>;
   today:()=>void; complete?: (row:Task)=>Promise<void>; openTasks:()=>void;
   initialDump:boolean; children?:React.ReactNode;
@@ -61,7 +63,7 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
 
   const [review,show]=useState<{rows:Task[];day:string}>();
   const [selected,pick]=useState<string[]>([]);
-  const follow=followUp(input);
+  const follow=reminder(input,localDay())?'reminder':followUp(input);
   const [recap,setRecap]=useState<'screen'|'device'>();
   const [panel,display]=useState(false);
   const focus=useRef<{task:Task;day:string;week?:boolean}>();
@@ -160,7 +162,18 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
       const fresh=!!complete&&navigator.onLine&&recent(kv,workspace.id,Date.now());
       const valid=priorFocus&&fresh&&localDay()===priorFocus.day&&unchanged(priorFocus.task,data.tasks,workspace.id);
       if(!why&&follow!=='when'||!valid)focus.current=undefined;
-      if(noteIntent){
+      const requestReminder=reminder(input,localDay());
+      if(requestReminder&&!review){
+        const day=localDay();
+        const open=pendingReminders(data.tasks,workspace.id);
+        if(!complete)result={text:'Reconnect in a workspace you own to check follow-ups.'};
+        else if(requestReminder==='list'){
+          const items=open.slice(0,5).map(t=>(t.due!<day?'Overdue · ':t.due===day?'Today · ':'')+t.due+' · '+t.title.slice(marker.length));
+          result={text:(fresh?'':'Cached list · may be out of date. ')+workspace.name+' · '+open.length+' open follow-ups. '+(items.length?'Here’s what’s coming up.':'Nothing marked Follow-up here.')+'\n'+items.join('\n')+(open.length>5?'\nSee Plan for the rest.':'')+'\nCheck Today on the due date. No background alerts.'};
+        }else if(requestReminder==='clarify')result={text:'Which day and what should I put on your list? Try “Remind me tomorrow to pack”. For a specific day use YYYY-MM-DD. One date only, without times, repeats or alerts.'};
+        else if(!recent(kv,workspace.id,Date.now()))result={text:'I need a recent task list to check for duplicates. Reconnect and try again.'};
+        else result={text:'Review follow-up',reminder:requestReminder,draft:{entity:'tasks',title:marker+requestReminder.title}};
+      }else if(noteIntent){
         result={chat:true,text:review?'Finish or cancel the open review first.':
           noteIntent.kind==='clarify'?'I haven’t changed your note. I can review a simple preference like “Remember I study best in mornings”. For anything else, open Memory and choose what to save.':
           !memoryEnabled||!complete?'I can only review memory in a verified workspace you own.':
@@ -324,13 +337,19 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
     setBusy(true);
     setResponse(undefined);
     try {
+      if(response?.reminder){
+        if(!complete||!payload)throw Error();
+        await createReminder({...response.reminder,title:String(payload.title),due:String(payload.due)});
+        lastAction.current='Queued follow-up · '+payload.title+' · '+payload.due+' Ghana. Check sync in Plan. No background alerts.';
+        setResponse({text:lastAction.current});return;
+      }
       if(response?.source){
         if(!complete||!payload)throw Error();
         await createStep(response.source,payload);
       }else await create(draft.entity, payload ?? { title: draft.title });
       lastAction.current='Queued '+(draft.entity==='tasks'?'task':'goal')+' · '+String(payload?.title??draft.title)+'. Check sync in Plan.';
       setResponse({ text: 'Queued for sync. Check the sync status above.' });
-    } catch { lastAction.current='Queue unconfirmed. Check Plan.';setResponse({ text: response?.source?'Step unconfirmed. Check Plan for an existing task or changed details before retrying.':'Could not queue this item. Check the workspace before retrying.' }); }
+    } catch { lastAction.current='Queue unconfirmed. Check Plan.';setResponse({ text: response?.reminder?'Follow-up unconfirmed. Check Plan for a duplicate, changed date or stale list.':response?.source?'Step unconfirmed. Check Plan for an existing task or changed details before retrying.':'Could not queue this item. Check the workspace before retrying.' }); }
     finally { confirming.current=false; setBusy(false); }
   }
 
@@ -438,7 +457,16 @@ export function Gai({ createStep,owned,visit,today,complete,openTasks,initialDum
         {response.draft && <>
           {response.source&&<small>Separate task · Original unchanged · Choose a due date if needed.</small>}
           <p>In {workspace.name} · <b>{response.draft.title}</b></p>
-          {response.draft.entity === 'tasks'
+          {response.reminder?<form style={{display:'grid',gap:8}} onSubmit={e=>{
+            e.preventDefault();
+            const fields=new FormData(e.currentTarget);
+            void confirmDraft({title:String(fields.get('title')).trim(),due:fields.get('due')});
+          }}>
+            <small>One task in Today · Ghana date · No push notification or calendar event. Keep the Follow-up · prefix in Plan for recall.</small>
+            <label>Follow-up title<input style={{width:'100%'}} name="title" maxLength={160-marker.length} required defaultValue={response.reminder.title}/></label>
+            <label>Follow-up date<input type="date" name="due" required min={localDay()} defaultValue={response.reminder.due}/></label>
+            <button disabled={busy||!complete}>Confirm follow-up</button>
+          </form>:response.draft.entity === 'tasks'
             ? <TaskPreview sourceProject={response.source?(response.source.task.project_id??null):undefined} data={data} workspace={workspace.id} title={response.draft.title} submit={confirmDraft} disabled={busy} />
             : <form className="add" onSubmit={e=>{
                 e.preventDefault();
