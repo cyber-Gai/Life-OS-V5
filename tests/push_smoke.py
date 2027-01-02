@@ -11,6 +11,7 @@ def handle(r):
     if url.path.endswith('/ensure_default_workspaces'):
         return r.fulfill(json=[dict(id=k,name=k.title(),kind=k,owner_id='fixture') for k in ['personal','academic','professional']]+[dict(id='guest',name='Guest',owner_id='different')])
     if url.path.endswith('/functions/v1/push'):
+        if r.request.post_data_json['action']=='status':return r.fulfill(json={})
         if r.request.post_data_json['action']=='confirm':
             writes.append(r.request.post_data_json)
             return r.fulfill(json={})
@@ -43,10 +44,14 @@ with sync_playwright() as pw:
     expect(page.get_by_role('button',name='Review reminder')).to_be_enabled()
     assert not writes
     page.evaluate('''()=>{
+       Object.defineProperty(Notification,'permission',{value:'granted'});
        const original=window.matchMedia.bind(window);
        window.matchMedia=s=>s.includes('standalone')?{matches:true}:original(s);
-       Object.defineProperty(navigator,'serviceWorker',{value:{ready:Promise.resolve({pushManager:{getSubscription:async()=>({endpoint:'https://web.push.apple.com/'+'x'.repeat(60)})}})}});
+       Object.defineProperty(navigator,'serviceWorker',{value:{getRegistration:async()=>({active:true,pushManager:{getSubscription:async()=>({endpoint:'https://web.push.apple.com/'+'x'.repeat(60)})}})}});
     }''')
+    click('Check this device')
+    expect(page.get_by_text('No alert sent.',exact=False)).to_be_visible()
+    assert not writes
     click('Gai')
     page.get_by_label('Message Gai').fill('Remind me to pack tomorrow at 8am')
     click('Ask')

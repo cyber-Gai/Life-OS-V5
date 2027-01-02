@@ -40,6 +40,10 @@ export function Qwen(){
  function send(){
   if(!ready||busy||!port.current||!text.trim())return;
   const question:Line={role:'user',content:text.trim()};
+  if(/\b(?:who are you|what are you|what (?:is|['’]s) your (?:role|purpose|job)|what['’]s your (?:role|purpose|job)|your role|what can you do|are you (?:the |an? )?(?:developer|programmer)|did you (?:make|build|develop|create))\b/i.test(question.content)){
+   show([...lines,question,{role:'assistant' as const,content:'I’m Gai’s offline assistant, powered by Qwen. I can brainstorm and explain things using this chat. I didn’t build LifeOS, and I can’t open records, browse, send messages or change anything.'}].slice(-6));
+   edit('');return;
+  }
   const previous=lines.slice(-2);
   const pair=previous.length===2&&previous[0].role==='user'&&previous[1].role==='assistant'?previous:[];
   lock(true);say('Thinking locally…');show([...lines,question]);edit('');

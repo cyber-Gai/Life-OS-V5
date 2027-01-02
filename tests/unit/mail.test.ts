@@ -16,6 +16,7 @@ function fixture() {
     const params = init?.body as URLSearchParams;
     if (u.pathname === '/auth/v1/user') return Response.json({id:actor,email:'user@example.invalid',email_confirmed_at:'yes'},{status:state.valid?200:401});
     if (u.pathname.endsWith('/workspaces')) {
+      expect(u.searchParams.get('kind')).toBe('eq.personal');
       expect(u.searchParams.get('memberships.user_id')).toBe('eq.'+actor);
       expect(u.searchParams.get('memberships.role')).toBe('eq.owner');
       return Response.json(state.owner ? [{id:u.searchParams.get('id')!.slice(3)}] : []);

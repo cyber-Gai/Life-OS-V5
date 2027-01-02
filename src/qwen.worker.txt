@@ -23,7 +23,7 @@ async function boot(){
  if(installing)return postMessage({installed:true})
  onmessage=async({data})=>{
   try{
-   const r=await engine.chat.completions.create({messages:data,temperature:0,max_tokens:120})
+   const r=await engine.chat.completions.create({messages:[{role:'system',content:'You are Gai’s offline conversation assistant powered by Qwen in LifeOS. You did not develop the app. You only know this chat. You cannot read records, access the internet or perform actions. Never claim otherwise. Give short, helpful suggestions.'},...data],temperature:0,max_tokens:120})
    const text=r.choices[0].message.content
    if(!text?.trim())throw Error()
    postMessage({text})

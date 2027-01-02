@@ -476,6 +476,8 @@ with sync_playwright() as pw:
     if os.getenv('TEST_MAIL'):
         count = len(prompts)
         click('Gmail')
+        expect(page.get_by_role('button',name='Connect Gmail')).to_be_disabled()
+        page.get_by_label('Allow a Personal session',exact=False).check()
         click('Connect Gmail')
         expect(page.get_by_text('Request canceled',exact=False)).to_be_visible()
         assert mail == ['begin']

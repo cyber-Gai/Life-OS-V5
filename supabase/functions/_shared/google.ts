@@ -77,7 +77,7 @@ export function googleHandler(kind:'calendar'|'mail', env:Env, send = fetch) {
           !uuid.test(claims.session_id)) return respond(401);
       if (user.id !== env.LIFE_OWNER_ID) return respond(403);
       const ownership = await call(db + '/rest/v1/workspaces?select=id,memberships!inner(user_id,role)' +
-        (calendar ? '&kind=eq.personal' : '') + '&id=eq.' + b.workspace + '&owner_id=eq.' + user.id +
+        '&kind=eq.personal' + '&id=eq.' + b.workspace + '&owner_id=eq.' + user.id +
         '&memberships.user_id=eq.' + user.id + '&memberships.role=eq.owner',{headers});
       if (!ownership.ok || (await ownership.json())[0]?.id !== b.workspace) return respond(403);
 

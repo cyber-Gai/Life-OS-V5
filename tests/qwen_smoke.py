@@ -72,6 +72,9 @@ with sync_playwright() as pw:
     click('Use cached Qwen')
     expect(dialog).to_contain_text('Offline · ready')
     assert not probes
+    page.get_by_label('Message Qwen').fill('What is your role?')
+    click('Ask Qwen offline')
+    expect(dialog).to_contain_text('Gai’s offline assistant')
     for msg in ['Pack on Monday and read on Friday. Suppose I spent GHS 7.', 'Which day?']:
         page.get_by_label('Message Qwen').fill(msg)
         click('Ask Qwen offline')

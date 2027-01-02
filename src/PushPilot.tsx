@@ -39,7 +39,7 @@ export function PushPilot({uid,kv,ws,name,draft,finish,routines}:{routines?:Data
  const slots=preview();
  const purpose=habits.find(h=>'habit:'+h.id===mode)?.title??(mode==='daily'?'Daily briefing':'Weekday check-in');
  const running=useRef(false);
- async function run(action:'enable'|'confirm'|'disable'|'week',when?:string){
+ async function run(action:'status'|'enable'|'confirm'|'disable'|'week',when?:string){
   if(running.current)return;
   if(!matchMedia('(display-mode: standalone)').matches||!('PushManager' in window)||!('Notification' in window)){
    say('Open Life OS from the iPhone Home Screen on iOS 16.4 or later.');return;
@@ -49,13 +49,16 @@ export function PushPilot({uid,kv,ws,name,draft,finish,routines}:{routines?:Data
   if(action==='week'){
    if(!slots.length||slots.join()!==preview().join())return say('Dates changed. Review again.');
    if(!confirm(name+' · '+purpose+' · Ghana time\n'+slots.join('\n').replace(/T/g,' ')+'\nQueue these neutral alerts? Cancellation clears ALL pending device reminders.'))return;
-  }else if(action!=='enable'&&!confirm(action==='disable'?'Turn off this device and cancel its pending reminders?':
+  }else if(action!=='status'&&action!=='enable'&&!confirm(action==='disable'?'Turn off this device and cancel its pending reminders?':
     when==='test'?'Queue one neutral test notification?':(draft?name+' · '+title.trim()+' — ':'')+'Queue one check-in at '+when?.replace('T',' ')+' Ghana time?'))return;
   running.current=true;lock(true);say('');
   try{
    if(action==='enable'&&await Notification.requestPermission()!=='granted')return say('Permission was not granted.');
    if((await supabase.auth.getSession()).data.session?.user.id!==uid)throw Error();
-   const pm=(await navigator.serviceWorker.ready).pushManager;
+   if(action==='status'&&Notification.permission!=='granted')return say('Notifications are not allowed. Check iPhone Settings for Life OS.');
+   const registration=await navigator.serviceWorker.getRegistration();
+   if(!registration?.active)return say('App worker not ready. Reopen Life OS online.');
+   const pm=registration.pushManager;
    const sub=await pm.getSubscription()??(action==='enable'?await pm.subscribe({userVisibleOnly:true,applicationServerKey:import.meta.env.VITE_PUSH_PUBLIC}):null);
    if(!sub||!allowed(sub.endpoint))return say('An enabled Apple push subscription is required.');
    if(action==='week'){
@@ -71,6 +74,11 @@ export function PushPilot({uid,kv,ws,name,draft,finish,routines}:{routines?:Data
     return say(clock+' Ghana · '+results.join(' · ')+'. '+(slots.length-results.length)+' unsent. Delivery unverified.');
    }
    const {data,error}=await supabase.functions.invoke('push',{body:{action,endpoint:sub.endpoint,when}});
+   if(action==='status'){
+    if(error?.context?.status===409)return say('This subscription does not match the registered device. No reminder sent.');
+    if(error)throw Error();
+    return say('Permission granted and device registered. Delivery still depends on Focus and connectivity. No alert sent.');
+   }
    if(error)throw Error();
    if(action==='confirm'&&existing(data?.state,when==='test'))return;
    if(draft&&when){
@@ -95,6 +103,7 @@ export function PushPilot({uid,kv,ws,name,draft,finish,routines}:{routines?:Data
   <p>One installed device. Apple receives a push signal. The lock screen shows “Time to check in.” Delivery depends on connectivity and Focus. Disable before sharing your device.</p>
    {!ready&&<button onClick={check}>Check availability</button>}
   <fieldset disabled={busy||!ready}><button onClick={()=>run('enable')}>Enable on this iPhone</button>
+   <button onClick={()=>run('status')}>Check this device</button>
    <button disabled={used} onClick={()=>run('confirm','test')}>Test once</button>
    <label>Ghana time<input type="datetime-local" value={time} onChange={e=>set(e.target.value)}/></label>
    <button onClick={()=>run('confirm',time)}>Review reminder</button>

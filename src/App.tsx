@@ -328,7 +328,7 @@ function Home({ session }: { session: Session }) {
             {t==='gai'?<Owl/>:<Icon name={t}/>}{t==='goals'?'Goals':t==='tasks'?'Tasks':'Gai'}
           </button>)}
           <button onClick={()=>navigate('life')} aria-pressed={tab==='life'}>Life</button>
-          {import.meta.env.VITE_MAIL_ENABLED === 'true' && <button onClick={()=>navigate('mail')} aria-pressed={tab==='mail'}>Gmail</button>}
+          {workspace?.kind==='personal' && owned.some(w=>w.id===ws) && import.meta.env.VITE_MAIL_ENABLED === 'true' && <button onClick={()=>navigate('mail')} aria-pressed={tab==='mail'}>Gmail</button>}
 
         </nav>}
       </header>
@@ -343,7 +343,9 @@ function Home({ session }: { session: Session }) {
         <h3>In {workspace?.name}</h3>
         <button onClick={()=>navigate('gai')}><Icon name="layers"/>Review inbox · {batch.items.length}</button>
         <button onClick={()=>navigate('agenda')}><Icon name="date"/>Calendar &amp; habits</button>
-        {import.meta.env.VITE_MAIL_ENABLED==='true'&&<button onClick={()=>navigate('mail')}>Gmail</button>}
+        {workspace?.kind==='personal'&&owned.some(w=>w.id===ws)&&(import.meta.env.VITE_MAIL_ENABLED==='true'
+          ?<button onClick={()=>navigate('mail')}>Gmail</button>
+          :<details><summary>Gmail · Not connected</summary><p>Search is off. Setup requires separate read-only mailbox consent. No email is accessed. Draft text locally in Gai → Actions → Research &amp; drafts.</p></details>)}
         {workspace&&owned.some(w=>w.id===ws)&&<Thoughts key={ws} uid={uid} space={workspace}/>}
         <h3>Planned</h3>
         <p>Journal, knowledge library, weekly review, automations, search and integrations.</p>
@@ -381,7 +383,7 @@ function Home({ session }: { session: Session }) {
           passDraft(undefined);
           setBatches(all=>({...all,[ws]:{...all[ws],items:(all[ws]?.items??[]).filter(i=>i.id!==id)}}));
         }} />}
-      {tab === 'mail' && workspace && <Mail key={ws} workspace={ws} />}
+      {tab === 'mail' && import.meta.env.VITE_MAIL_ENABLED==='true' && workspace?.kind==='personal' && owned.some(w=>w.id===ws) && <Mail key={ws} workspace={ws} />}
       {tab === 'gai' && workspace && loaded===ws && <Gai reviewTurn={items=>{
         if(batch.busy||!owned.some(w=>w.id===ws)||wsRef.current!==ws)return false;
         const fresh=items.filter(i=>!batch.items.some(b=>b.kind===i.kind&&b.title===i.title&&b.day===i.day));

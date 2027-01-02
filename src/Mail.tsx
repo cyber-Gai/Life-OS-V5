@@ -6,6 +6,7 @@ type Result = {subject:string; from:string; selection:string};
 type Access = {handle:string; until:number};
 
 export function Mail({workspace}:{workspace:string}) {
+  const [consent,approve]=useState(false);
   const [access,setAccess] = useState<Access>();
   const [results,setResults] = useState<Result[]>();
   const [preview,setPreview] = useState('');
@@ -17,7 +18,7 @@ export function Mail({workspace}:{workspace:string}) {
     setResults(undefined);
     setPreview('');
     setQuery('');
-    setAccess(undefined);
+    approve(false);setAccess(undefined);
   }
   useEffect(() => () => active.current?.abort(),[]);
   useEffect(() => {
@@ -31,7 +32,7 @@ export function Mail({workspace}:{workspace:string}) {
   },[access]);
 
   async function run(action:string, selection?:string) {
-    if (active.current) return;
+    if (active.current || (action==='begin'&&!consent)) return;
     const controller = new AbortController();
     const signal = controller.signal;
     active.current = controller;
@@ -96,7 +97,9 @@ export function Mail({workspace}:{workspace:string}) {
         <bdi>{item.subject || '(No subject)'}</bdi>{' '}
         <button disabled={busy} onClick={() => void run('preview',item.selection)}>Preview</button></p>)}
       {preview && <blockquote><bdi>{preview}</bdi></blockquote>}
-    </> : <button disabled={busy} onClick={() => void run('begin')}>Connect Gmail</button>}
+      <button disabled={busy} onClick={()=>{setQuery('');setResults(undefined);setPreview('')}}>Clear search and preview</button>
+    </> : <><label><input type="checkbox" disabled={busy} checked={consent} onChange={e=>approve(e.target.checked)}/> Allow a Personal session for up to 15 minutes. Google grants read access to the whole mailbox. Only my searches and selected previews are shown.</label>
+      <button disabled={busy||!consent} onClick={() => void run('begin')}>Connect Gmail</button></>}
     {busy && <span> Working…</span>}
     <p role="status">{notice}</p>
   </section>;
