@@ -5,7 +5,7 @@ import type {Workspace} from './lib/types';
 import type {Item} from './lib/inbox';
 import {supabase} from './lib/supabase';
 
-export type Mixed={lines:string[];base:string};
+export type Mixed={lines:string[];base:string;planning?:boolean};
 export function MixedReview({source,spaces,ws,uid,ai,accept,close}:{
   source:Mixed;spaces:Workspace[];ws:string;uid:string;ai:boolean;
   accept:(items:Item[],text:string)=>boolean;close:()=>void;
@@ -30,7 +30,12 @@ export function MixedReview({source,spaces,ws,uid,ai,accept,close}:{
       if((await supabase.auth.getSession()).data.session?.user.id!==uid||controller.signal.aborted)throw Error();
       const {data,error}=await supabase.functions.invoke('gai',{signal:controller.signal,
         body:{classify:true,workspace:ws,message,rid:crypto.randomUUID()}});
-      if(error||controller.signal.aborted)throw Error();
+      if(error){
+        const code=error.context?.status;
+        say((code===429?'Budget or request limit reached.':code===400||code===413?'Selected text rejected. Try fewer or shorter lines.':code===401||code===403?'Check sign-in and workspace access.':'Luna did not return usable labels.')+' Local review is available. Nothing retried.');
+        return;
+      }
+      if(controller.signal.aborted)return;
       const labels=verifiedLabels(data,selected.length);
       const map=new Map<number,Tag>();
       lines.forEach((_,i)=>{if(selection.includes(i))map.set(i,labels.shift()!)});
@@ -39,7 +44,7 @@ export function MixedReview({source,spaces,ws,uid,ai,accept,close}:{
     finally{if(active.current===controller){active.current=undefined;setBusy(false)}}
   }
   return <section className="mixedPlan">
-    <p>{text}</p>
+    {!source.planning&&<p>{text}</p>}
     {items.length>0&&<button disabled={busy||items.length>20} onClick={()=>{
       if(!accept(items,text))say('Check for existing drafts and space in Actions. Nothing added.');
     }}>Review in Actions</button>}

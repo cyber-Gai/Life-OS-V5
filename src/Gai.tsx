@@ -1,3 +1,4 @@
+import {conversationPlan,wantsPlan} from './lib/conversationPlan';
 import {Research} from './Research';
 import {timed,type Timed} from './lib/timed';
 import {PushPilot} from './PushPilot';
@@ -161,6 +162,7 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
   const quickGreeting=/^(?:(?:hi|hey|hello|good morning|good evening)(?:[ ,]+gai)?|just listen|thanks|thank you)[.!? ]*$/i.test(input.trim());
   const weekly=weeklyRequest(input);
   const mixed=!review&&!convert&&!resetTurn&&isMixed(input);
+  const planning=mixed&&wantsPlan(input);
   const paid=!mixed&&!weekly&&!convert&&!resetTurn&&remote && !!input.trim() && !response?.draft && !quickGreeting && !privateText && !privateRequest && !follow && !localCommand && !intent && !why && !review;
   function dismiss(){
     lastAction.current='Review canceled. Nothing queued.';
@@ -303,7 +305,7 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
     sentAt.current=cloud||remember?0:Date.now();
     const previous=recentTurn.current;
     recentTurn.current=mixed||weekly||convert||resetTurn||noteIntent||review||intent||localCommand||follow||why||/^(?:hi|hey|hello|thanks|thank you|ok|okay|yes|no|cancel|stop)[.!? ]*$/i.test(input.trim())?undefined:{text:input,day:localDay()};
-    setQuestion(mixed?'Local brain dump':noteIntent?'Private memory request':input);
+    setQuestion(noteIntent&&!mixed?'Private memory request':input);
     requestNote(undefined);
     setResponse(undefined);
     setPending(true);
@@ -316,10 +318,14 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
       if(!why&&follow!=='when'||!valid)focus.current=undefined;
       const requestReminder=reminder(input,localDay());
       const alert=import.meta.env.VITE_PUSH_PUBLIC&&timed(input,localDay(),workspace.id,data);
-      if(alert&&!review){
+      if(alert&&!review&&!planning){
         result={chat:true,...(!complete||!fresh?{text:'Reconnect in an owned workspace and refresh before setting a reminder.'}:typeof alert==='string'?{text:alert}:{text:'Review one iPhone reminder',alert})};
       }else if(mixed){
-        result={chat:true,text:'',mixed:{lines:clauses(input),base:localDay()}};
+        const base=localDay();
+        const plan=planning?conversationPlan(input,base,owned.filter(w=>permitted.includes(w.id))):undefined;
+        const one=plan?.reminder&&import.meta.env.VITE_PUSH_PUBLIC&&complete&&fresh?timed(plan.reminder,base,workspace.id,data):undefined;
+        result={chat:true,text:(plan?.summary??'')+(plan?.reminder&&typeof one!=='object'?' Please give the reminder separately with a day, time and label.':''),
+          alert:typeof one==='object'?one:undefined,mixed:{lines:plan?.lines??clauses(input),base,planning}};
       }else if((weekly||convert)&&!review){
         const items=weekly?weekDraft(input,localDay()):previous&&previous.text===question?turnTasks(previous.text,previous.day):[];
         if(!items.length)result={chat:true,text:'I don’t have a fresh list in this chat. Send the plans together, then say “add those”.'};
@@ -552,7 +558,7 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
 
 
   function screenTurn():Turn{
-    const answer=response?.mixed?'Review closed. No drafts restored.':response?.draft?'Preview closed. No action restored.':response?.text??'Preview closed.';
+    const answer=response?.mixed?response.text||'Review closed. No drafts restored.':response?.draft?'Preview closed. No action restored.':response?.text??'Preview closed.';
     return {question,answer,at:sentAt.current,cue:response?.cue,shared:!response?.withNote&&!!sentAt.current&&!!complete&&!cloud&&!remember&&
       !!(response?.cue||response?.ai)&&!response?.draft&&!response?.source&&safeLine(question)&&safeLine(answer)};
   }
@@ -635,15 +641,15 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
       {question && <p className="mine">{question}</p>}
       {pending && !response && <small>Thinking…</small>}
     <div role="status" className="theirs latest">
-      {response && <div>{response.draft?.entity === 'tasks' ? 'Review task' : response.text}
+      {response && <div>{response.draft?.entity === 'tasks' ? 'Review task' : <span style={{whiteSpace:'pre-line'}}>{response.text}</span>}
         {response.alert&&response.alert.ws===workspace.id&&complete&&<PushPilot key={question+sentAt.current} uid={uid} kv={kv} ws={workspace.id} name={workspace.name} draft={response.alert}
-          finish={text=>setResponse({chat:true,text})}/>}
+          finish={text=>setResponse(prev=>({...prev,alert:undefined,chat:true,text:(prev?.mixed?prev.text+' ':'')+text}))}/>}
         {response.mixed&&<MixedReview source={response.mixed} uid={uid} ws={workspace.id} ai={remote}
           spaces={owned.filter(w=>permitted.includes(w.id))}
           close={()=>setResponse({chat:true,text:'Dismissed. No changes.'})}
           accept={(items,text)=>{
             if(!complete||!reviewTurn(items))return false;
-            setResponse({chat:true,text:text+' Check each workspace in Actions.'});mode(true);
+            setResponse({chat:true,alert:response.alert,text:(response.text||text)+' Check each workspace in Actions.'});mode(true);
             requestAnimationFrame(()=>room.current?.querySelector('.proposal')?.scrollIntoView({block:'start',behavior:'instant'}));
             return true;
           }}/>}
@@ -715,9 +721,9 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
       <div className="modeLine">
         {available&&complete&&<button type="button" role="switch" aria-label="AI mode" aria-checked={remote}
           onClick={toggleMode} disabled={pending||busy}>{remote?'AI on':'AI off'}</button>}
-        <small>{modeError||(remote?(paid?'Paid · $3/mo cap':'Local · Free'):'Local · Free')}</small>
+        <small>{modeError||(remote?(paid?'Paid · $3/mo cap':planning?'Private plan · Free':'Local · Free'):'Local · Free')}</small>
         {remote&&<ChatContext limit={limit} lines={lines} set={configure} disabled={pending||busy}/>}
-        {remote&&<button type="button" disabled={pending||busy} onClick={()=>setSol(!sol)} aria-label="Sol for next AI request" aria-pressed={sol}>{sol?'Sol once':'Luna'}</button>}
+        {remote&&!mixed&&<button type="button" disabled={pending||busy} onClick={()=>setSol(!sol)} aria-label="Sol for next AI request" aria-pressed={sol}>{sol?'Sol once':'Luna'}</button>}
       </div>
     <form style={{ display: 'flex', gap: 8 }} onSubmit={event => {
       event.preventDefault();
@@ -727,7 +733,7 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
         readOnly={pending || busy || !!response?.draft}
         style={{flex:1,minWidth:0,padding:10,boxSizing:'border-box',fontSize:16,lineHeight:'22px',minHeight:46,maxHeight:134,resize:'none',overflowY:'auto'}}
         value={input} onChange={e => setInput(e.target.value)} />
-      <button disabled={pending || busy || !input.trim() || !!response?.draft}>{mixed?'Review locally':paid ? memory||sol?'Review AI':'Send to AI' : 'Ask'}</button>
+      <button style={{alignSelf:'flex-end',height:46,maxWidth:84,padding:'2px 8px',lineHeight:1.1}} disabled={pending || busy || !input.trim() || !!response?.draft}>{planning?'Plan':mixed?'Review locally':paid ? memory||sol?'Review AI':'Send to AI' : 'Ask'}</button>
       {pending && <button type="button" onClick={() => {
         forgetContext();active.current?.abort();
         active.current = undefined;

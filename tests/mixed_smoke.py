@@ -12,6 +12,7 @@ def handle(r):
         return r.fulfill(json=[dict(id=k,name=k.title(),kind=k,owner_id='fixture') for k in ['personal','academic','professional']]+[dict(id='guest',name='Guest',owner_id='different')])
     if url.path.endswith('/functions/v1/gai'):
         calls.append(r.request.post_data_json)
+        if len(calls)>1:return r.fulfill(status=429,json={})
         return r.fulfill(json={'labels':['study','work']})
     if url.path.endswith('/apply_mutation'):
         writes.append(r.request.post_data_json)
@@ -25,7 +26,7 @@ with sync_playwright() as pw:
     page.set_default_timeout(4500)
     page.context.route('**/*',handle)
     page.add_init_script("""localStorage.setItem('sb-fixture-auth-token',JSON.stringify({
-    access_token:'fixture',refresh_token:'fixture',expires_at:Math.floor(Date.now()/1000)+3600,
+    access_token:'fixture',refresh_token:'fixture',expires_at:Math.floor(Date.now()/1000)+172800,
     user:{id:'fixture',email:'test@example.invalid'}}))""")
     page.goto('http://127.0.0.1:4174/')
     def click(label):page.get_by_role('button',name=label,exact=True).click()
@@ -101,5 +102,28 @@ with sync_playwright() as pw:
     assert rows.locator('[type=date]').evaluate_all('els=>els.slice(-2).map(e=>e.value)')==['2027-01-03','2027-01-04']
     expect(rows.locator('input:checked')).to_have_count(0)
     assert len(calls)==1
+    page.reload()
+    click('Talk to Gai')
+    page.clock.set_fixed_time('2027-01-02T00:20:00Z')
+    page.reload()
+    click('Talk to Gai')
+    sample='Hi Gai. Help me plan my week. Work starts Monday. Visit registration that same morning. Campus activities resume Friday. Official duties begin the following Monday. Bank already sorted. Exercise, drink water and pray daily. Suppose I received GHS500 and spent GHS85. Remind me tomorrow at 5pm to pack. Approval only.'
+    field.fill(sample)
+    page.wait_for_timeout(180)
+    assert page.get_by_role('button',name='Plan',exact=True).bounding_box()['height']<=48
+    click('Plan')
+    expect(page.locator('.mine').last).to_contain_text(sample)
+    expect(page.locator('.latest')).to_contain_text('415.00')
+    expect(page.locator('.latest')).to_contain_text('11 Jan')
+    if os.getenv('TEST_PUSH'):
+        expect(page.locator('.latest input[type=datetime-local]')).to_have_value('2027-01-03T17:00')
+    assert len(calls)==1
+    review.locator('summary').click()
+    expect(review).not_to_contain_text('GHS')
+    expect(review).not_to_contain_text('Approval only')
+    review.get_by_label('Work starts Monday').check()
+    click('Send selected lines once')
+    expect(review).to_contain_text('Budget or request limit reached.')
+    assert len(calls)==2 and calls[-1]['message']=='Work starts Monday'
     browser.close()
     print('Synthetic mixed review, selected-only labels, dates, destinations, mobile and confirmation passed')
