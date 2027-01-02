@@ -1,3 +1,4 @@
+import {Research} from './Research';
 import {timed,type Timed} from './lib/timed';
 import {PushPilot} from './PushPilot';
 import {MixedReview,type Mixed} from './MixedReview';
@@ -581,7 +582,7 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
       <button onClick={()=>{mode(false);if(tools.current)tools.current.open=true;requestAnimationFrame(()=>{if(stream.current)stream.current.scrollTop=0})}}>Memory</button>
       <button title="Brain dump" aria-pressed={dump} disabled={!!review||pending||busy||!!response?.draft} onClick={()=>{requestNote(undefined);mode(true);setSol(false);selectMemory(undefined)}}>Actions</button>
     </header>
-    <div className="thread" hidden={!dump}>{children}</div>
+    <div className="thread" hidden={!dump}>{complete&&<Research key={uid+workspace.id} name={workspace.name} review={reviewTurn}/>}{children}</div>
     <div className="thread" aria-label="Conversation" role="region" tabIndex={0} hidden={dump} ref={stream}>
       {complete&&permitted.length>1&&<small>Gai · {permitted.length} workspaces · Actions default to {workspace.name}</small>}
       <details ref={tools} className="tools"><summary>Daily plan · Memory · History</summary>
