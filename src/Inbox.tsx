@@ -155,12 +155,12 @@ export function Inbox({ uid,ws, owned, batch, change, move, data, submit, handof
         </button>
         {owner&&isMixed(text)&&!/(?:^|\n)\s*(?:task|goal|project|milestone|event|habit|thought|idea|income|expense):/i.test(text)&&
           <button disabled={busy} onClick={()=>{
-            // No snapshots or private context used. Require a manual destination here.
-            const plan=mixedPlan(clauses(text),localDay(),[]);
+            // No snapshots or private context used. Suggest only unique owned destinations.
+            const plan=mixedPlan(clauses(text),localDay(),owned);
             if(!plan.items.length){say(plan.text);return}
             if(items.length+plan.items.length>20){say('Split the plan into smaller groups. Actions holds 20 items.');return}
             change({...batch,text:'',items:[...items,...plan.items]});
-            say(plan.text+' Choose a workspace for each draft.');
+            say(plan.text+' Check each suggested workspace before selecting.');
           }}>Review as a plan</button>}
         <small>Local only · clears on reload</small>
       </div>
@@ -200,7 +200,7 @@ export function Inbox({ uid,ws, owned, batch, change, move, data, submit, handof
             const links = i.kind === 'Project' ? data.goals : data.projects;
             return (
               <section className="proposal" key={i.id} aria-label={'Item ' + (index + 1)}>
-                {i.weeklyIdea?<small>Suggested · Choose dates or habit days. Availability unchecked.</small>:i.fromTalk&&<small>From Talk · Check the wording, date and workspace before selecting.</small>}
+                {i.weeklyIdea?<small>Suggested · Choose dates or habit days. Availability unchecked.</small>:i.fromTalk&&<small>Draft · Check the wording, date and workspace before selecting.</small>}
                 {i.sourceText&&<details><summary>Original wording</summary><p>{i.sourceText}</p></details>}
                 {i.suggested&&<small>AI suggestion · Check before saving</small>}
                 <div className="inboxActions">

@@ -73,10 +73,13 @@ with sync_playwright() as pw:
     expect(rows).to_have_count(8)
     page.wait_for_timeout(350)
     assert len({w['p_op_id'] for w in writes})==1 and all(w['p_workspace_id']=='academic' and w['p_payload']['due']=='2027-01-08' for w in writes)
-    page.get_by_label('Brain dump',exact=True).fill('I already visited the registry. Campus tutorials start Jan 8. My job starts Monday Jan 4. Drink water daily.')
+    page.get_by_label('Brain dump',exact=True).fill('I collected the badge and then I need to meet my manager in two days. Submit assignment the following day. Drink water daily.')
     click('Review as a plan')
     expect(rows).to_have_count(11)
-    expect(rows.last.get_by_label('Item workspace')).to_have_value('')
+    expect(rows.last.get_by_label('Item workspace')).to_have_value('personal')
+    assert rows.locator('[aria-label="Item workspace"]').evaluate_all('els=>els.slice(-3).map(e=>e.value)')==['professional','academic','personal']
+    assert rows.locator('[type=date]').evaluate_all('els=>els.slice(-2).map(e=>e.value)')==['2027-01-03','2027-01-04']
+    expect(rows.locator('input:checked')).to_have_count(0)
     assert len(calls)==1
     browser.close()
     print('Synthetic mixed review, selected-only labels, dates, destinations, mobile and confirmation passed')
