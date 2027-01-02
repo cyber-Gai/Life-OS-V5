@@ -49,6 +49,7 @@ export function Across({owned,visit,kv,active,data,compact=false,greeting=false,
     return <section style={{overflowWrap:'anywhere'}}>
       <p>{pick&&<>I’d start with <b>{pick.title.slice(0,80)}{pick.title.length>80?'…':''}</b> · {pick.space.name}, {due}. </>}
       {clash&&<>Plans overlap at {clash.time} in {clash.a.name}{clash.a.id!==clash.b.id?' and '+clash.b.name:''}. Check both before committing.</>}</p>
+      {habit&&pick&&!clash&&<small>After that · {habit.habit} in {habit.space.name}</small>}
       {pick&&pick.space.id===active&&project?.id===pick.id&&<small>{project.label}</small>}
       <small>{status} · Ghana · {coverage}. Google preview separate.</small>
       <div>

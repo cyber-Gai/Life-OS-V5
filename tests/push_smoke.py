@@ -61,5 +61,20 @@ with sync_playwright() as pw:
     assert len(writes)==1 and set(writes[0])=={'endpoint','action','when'} and not calls
     click('Life')
     expect(page.get_by_text('2027-01-02 08:00 · pack',exact=False).first).to_be_attached()
+    page.get_by_text('iPhone reminders · pilot').click()
+    click('Check availability')
+    page.get_by_text('Repeat for seven days',exact=False).click()
+    page.get_by_label('Repeat time').fill('21:00')
+    expect(page.get_by_role('button',name='Review repeated alerts')).to_be_disabled()
+    page.get_by_label('Repeat time').fill('09:00')
+    page.once('dialog',lambda d:d.dismiss())
+    click('Review repeated alerts')
+    assert len(writes)==1
+    page.once('dialog',lambda d:d.accept())
+    click('Review repeated alerts')
+    expect(page.get_by_text('0 unsent.',exact=False)).to_be_visible()
+    assert [w['when'] for w in writes[1:]]==[f'2027-01-0{i}T09:00' for i in range(1,8)]
+    assert all(set(w)=={'endpoint','action','when'} for w in writes) and not calls
+    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     browser.close()
     print('processed test disabled, reminders available')
