@@ -33,6 +33,65 @@ import { GoalsView, TasksView, type Actions } from './views';
 declare const __BUILD_ID__: string;
 
 import {Theme} from './Theme';
+const reloadApp=async()=>{
+        if(!navigator.onLine)return alert('Connect first to check for updates.');
+        if(!confirm('Reload Life OS? Save your work first. Unsaved drafts will close.'))return;
+        try{
+          const reg=await navigator.serviceWorker?.getRegistration();
+          await reg?.update();
+          const next=reg?.installing??reg?.waiting;
+          if(next&&next.state!=='activated'){
+            await new Promise<void>((resolve,reject)=>{
+              const timeout=setTimeout(reject,15000);
+              next.addEventListener('statechange',()=>{
+                if(next.state==='activated'){clearTimeout(timeout);resolve()}
+              });
+            });
+          }
+          location.reload();
+        }catch{alert('Update not confirmed. Close Life OS and reopen it online.')}
+      };
+
+let attached=!!navigator.serviceWorker?.controller;
+let newerShell=false;
+navigator.serviceWorker?.addEventListener('controllerchange',()=>{
+ if(attached){
+  newerShell=true;
+  window.dispatchEvent(new Event('life-update'));
+ }
+ attached=true;
+});
+
+function UpdateNotice(){
+ const [available,show]=useState(newerShell);
+ useEffect(()=>{
+  const sw=navigator.serviceWorker;
+  if(!sw)return;
+  let last=0;
+  function changed(){
+   show(newerShell);
+  }
+  function check(){
+   if(document.hidden||!navigator.onLine||Date.now()-last<60000)return;
+   last=Date.now();
+   void sw.getRegistration().then(r=>r?.update()).catch(()=>{});
+  }
+  window.addEventListener('life-update',changed);changed();
+  document.addEventListener('visibilitychange',check);
+  window.addEventListener('pageshow',check);
+  window.addEventListener('online',check);
+  return ()=>{
+   window.removeEventListener('life-update',changed);
+   document.removeEventListener('visibilitychange',check);
+   window.removeEventListener('pageshow',check);
+   window.removeEventListener('online',check);
+  };
+ },[]);
+ return available?<aside role="status" style={{position:'fixed',top:'calc(env(safe-area-inset-top, 0px) + 6px)',left:'4%',right:'4%',zIndex:9999,background:'var(--paper)',color:'var(--ink)',padding:10,borderRadius:14,boxShadow:'0 4px 14px #0003'}}>
+   Update ready · Save drafts first. <button onClick={reloadApp}>Reload</button> <button onClick={()=>{newerShell=false;show(false)}}>Later</button>
+ </aside>:null;
+}
+
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [ready, setReady] = useState(false);
@@ -57,7 +116,7 @@ export default function App() {
   }, []);
   if (!ready) return <p style={{ padding: 20 }}>Loading…</p>;
   if (!session) return (
-    <main className="login">
+    <main className="login"><UpdateNotice/>
       <Owl/><h1>My Life OS</h1>
       <button className="primary"
         onClick={() => supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname } })}>
@@ -235,7 +294,7 @@ function Home({ session }: { session: Session }) {
   const mine = (m: Mutation) => m.kind === 'delete' ? 'delete it' : `set ${Object.entries(m.payload).map(([k, v]) => `${k} = ${JSON.stringify(v)}`).join(', ')}`;
 
   return (
-    <main className="shell">
+    <main className="shell"><UpdateNotice/>
       <header className="top">
         {agendaEnabled && !mobile ? <button className="brand home" aria-pressed={tab==='agenda'} onClick={()=>navigate('agenda')}>
           <Owl/><span>Life OS</span>Today
@@ -253,7 +312,7 @@ function Home({ session }: { session: Session }) {
         <details className="profile menu">
           <summary aria-label="Account">{session.user.email?.[0].toUpperCase() ?? 'U'}</summary>
           <div className="pop">
-            <small>{session.user.email}</small><Theme/>
+            <small>{session.user.email}</small><Theme/><button onClick={reloadApp}>Update · {__BUILD_ID__.split("-")[0]}</button>
             <button onClick={()=>signOut(false)}>Sign out</button>
             <button className="danger" onClick={()=>confirm('Sign out and erase this account’s local data from this device?') && signOut(true)}>Sign out &amp; clear device</button>
           </div>
@@ -366,24 +425,7 @@ function Home({ session }: { session: Session }) {
           }} />}
       {ws && loaded === ws && tab !== 'life' && tab !== 'finance' && tab !== 'mail' && tab !== 'agenda' && tab !== 'gai' && (tab === 'goals' ? <GoalsView key={ws} data={data} act={act} /> : <TasksView key={ws} data={data} act={act} />)}
       </div>
-      <footer>Life OS · build {__BUILD_ID__} <button onClick={async()=>{
-        if(!navigator.onLine)return alert('Connect first to check for updates.');
-        if(!confirm('Reload Life OS? Save your work first. Unsaved drafts will close.'))return;
-        try{
-          const reg=await navigator.serviceWorker?.getRegistration();
-          await reg?.update();
-          const next=reg?.installing??reg?.waiting;
-          if(next&&next.state!=='activated'){
-            await new Promise<void>((resolve,reject)=>{
-              const timeout=setTimeout(reject,15000);
-              next.addEventListener('statechange',()=>{
-                if(next.state==='activated'){clearTimeout(timeout);resolve()}
-              });
-            });
-          }
-          location.reload();
-        }catch{alert('Update not confirmed. Close Life OS and reopen it online.')}
-      }}>Check for updates</button></footer>
+      <footer>Life OS · build {__BUILD_ID__} <button onClick={reloadApp}>Check for updates</button></footer>
     </main>
   );
 }
