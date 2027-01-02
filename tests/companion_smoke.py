@@ -11,6 +11,11 @@ def handle(r):
     if '/auth/v1/logout' in url:return r.fulfill(status=204)
     if url.endswith('/ensure_default_workspaces'):
         return r.fulfill(json=[dict(id='one',name='Personal',kind='personal',owner_id='fixture'),dict(id='two',name='Other'),dict(id='three',name='Study',kind='academic',owner_id='fixture')])
+    if '/workspaces?' in url:
+        assert 'owner_id=eq.fixture' in url and 'two' not in url
+        return r.fulfill(json=[{'id':'one'},{'id':'three'}])
+    if '/habits?' in url and 'eq.three' in url:
+        return r.fulfill(json=[dict(workspace_id='three',id='habit',active=True,title='Stretch',weekdays=list(range(7)))])
     if '/gai_conversation?' in url:
         assert 'eq.one' in url
         return r.fulfill(json=[row] if row['revision'] else [])
@@ -152,7 +157,8 @@ with sync_playwright() as pw:
     a=start(320)
     ask(a,'All workspaces')
     panel=a.locator('.across')
-    expect(panel).to_contain_text('No snapshot')
+    expect(panel).to_contain_text('Habit due: Stretch')
+    expect(panel).to_contain_text('1 goals')
     expect(panel.get_by_role('button',name='Open Other')).to_have_count(0)
     panel.get_by_role('button',name='Open Study').click()
     expect(a.locator('.today')).to_be_visible()

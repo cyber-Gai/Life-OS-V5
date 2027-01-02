@@ -56,7 +56,7 @@ with sync_playwright() as pw:
             page.screenshot(path=os.path.join(os.environ['PREVIEW_DIR'],f'today-{w}.png'))
     expect(page.locator('.brief')).to_contain_text('Explore the coast › Route')
     expect(page.locator('.brief')).to_contain_text('Collect the map')
-    expect(page.locator('.brief')).to_contain_text('Google not checked')
+    expect(page.locator('.brief')).to_contain_text('Google preview separate')
     page.get_by_text('Review overlap').click()
     expect(page.locator('#schedule')).to_be_focused()
     page.get_by_role('button',name='Talk to Gai').click()

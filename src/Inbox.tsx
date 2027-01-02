@@ -477,8 +477,8 @@ function Context({ owned, ws, kv, data }: Pick<Props, 'owned' | 'ws' | 'kv' | 'd
       <details className="guide">
         <summary>Workspace context</summary>
         <p>
-          Today and Talk use local counts of tasks, goals, milestones and events from your device snapshots. Uncheck to forget a summary
-          on this device. Your current plan stays separate. No notes or money included.
+          Today and Talk read priorities, habits and local schedules from selected owned spaces while online. Other spaces’ summaries stay in memory. Uncheck to exclude a space
+          on this device. The counts below use device snapshots. No notes or money included.
         </p>
         {error && <p role="alert">Settings unavailable. Reopen Gai to check.</p>}
         {excluded &&

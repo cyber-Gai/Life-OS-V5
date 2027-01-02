@@ -11,17 +11,30 @@ const COLUMNS: Record<Entity, string> = {
   projects: 'id,workspace_id,version,title,goal_id,status,target_date',
   milestones: 'id,workspace_id,version,title,project_id,due,done',
 };
-export async function fetchAll(supabase: SupabaseClient, ws: string): Promise<Data> {
+const overview:Record<Entity,string>={
+ tasks:'title,priority,due,done,project_id',goals:'title,status,target_date',projects:'goal_id,status',
+ milestones:'title,due,done',events:'starts_at,ends_at,timezone,all_day,recurrence,recurrence_until',
+ habits:'title,weekdays,active',habit_logs:'habit_id,day,done'
+};
+export async function fetchAll(supabase: SupabaseClient, ws: string,view?:{signal:AbortSignal;day:string}): Promise<Data> {
   const parts = await Promise.all(ENTITIES.map(async e => {
     const rows: {id:string; workspace_id:string}[] = [];
     const seen = new Set<string>();
     // Use the server's exact count because projects can configure a lower page cap.
     for (;;) {
-      const { data, error, count } = await supabase.from(e).select(COLUMNS[e], { count:'exact' })
+      let query = supabase.from(e).select(view?'id,workspace_id,'+overview[e]:COLUMNS[e], { count:'exact' })
         .eq('workspace_id',ws).is('deleted_at',null)
         .order('created_at',{ascending:false}).order('id')
         .range(rows.length,rows.length + 499);
-      if (error) throw error;
+      if(view){
+        if(e==='habit_logs')query=query.eq('day',view.day);
+        if(e==='habits')query=query.eq('active',true);
+        if(e==='goals')query=query.eq('status','active');
+        if(e==='milestones')query=query.eq('done',false);
+        query=query.abortSignal(view.signal);
+      }
+      const {data,error,count}=await query;
+      if(error)throw error;
       const batch = (data ?? []) as unknown as typeof rows;
       for (const row of batch) {
         if (row.workspace_id !== ws || seen.has(row.id)) throw Error('Inconsistent workspace page');

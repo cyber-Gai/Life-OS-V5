@@ -1,3 +1,4 @@
+import {isDue} from './habits';
 import {openGoal} from './progress';
 import type {PriorityItem} from './checkin';
 import {stepRequest} from './steps';
@@ -7,6 +8,7 @@ import {dayBounds,planningZone} from './dates';
 import {expandAll} from './recurrence';
 
 // The account-scoped KV instance lives only as long as Home. Never persist freshness.
+export const views=new WeakMap<KV,Map<string,{at:number;day:string;data:Data}|null>>();
 const refreshed=new WeakMap<KV,Map<string,number>>();
 export function markSnapshot(kv:KV,id:string,at?:number){
   const times=refreshed.get(kv)??new Map<string,number>();
@@ -20,7 +22,7 @@ export function recent(kv:KV,id:string,now:number){
 
 export type AcrossProps={owned:Workspace[];visit:(id:string,plan:boolean|'tasks')=>void};
 type Counts={due:number;late:number;goals:number;milestones:number;events:number|null};
-export type Snapshot={priorities?:PriorityItem[];windows?:{start:number;end:number}[];space:Workspace;age?:number;counts?:Counts;busy?:{start:number;end:number}[];nextDue?:string;highlights?:string[]};
+export type Snapshot={habit?:string;priorities?:PriorityItem[];windows?:{start:number;end:number}[];space:Workspace;age?:number;counts?:Counts;busy?:{start:number;end:number}[];nextDue?:string;highlights?:string[]};
 
 export function counts(d:Pick<Data,'tasks'|'goals'|'milestones'|'events'> & Partial<Pick<Data,'projects'>>,id:string,day:string):Counts {
   const open=d.tasks.filter(t=>t.workspace_id===id&&!t.done);
@@ -48,13 +50,19 @@ export async function snapshots(kv:KV,owned:Workspace[],active:string,data:Data,
     const row:Snapshot={space};
     const key='data:'+space.id+':';
     try{
-      const at=refreshed.get(kv)?.get(space.id);
-      const [tasks,goals,milestones,events,projects]=await Promise.all([
+      const map=views.get(kv);
+      const remote=space.id!==active?map?.get(space.id):undefined;
+      if(space.id!==active&&map&&(!remote||remote.day!==day)){rows.push(row);continue}
+      const at=remote?.at??refreshed.get(kv)?.get(space.id);
+      const [tasks,goals,milestones,events,projects]=remote?[remote.data.tasks,remote.data.goals,remote.data.milestones,remote.data.events,remote.data.projects] as const:await Promise.all([
         kv.get<Data['tasks']>(key+'tasks'),kv.get<Data['goals']>(key+'goals'),
         kv.get<Data['milestones']>(key+'milestones'),kv.get<Data['events']>(key+'events'),kv.get<Data['projects']>(key+'projects')
       ]);
       if(tasks&&goals&&milestones){
         const source=space.id===active?data:{tasks,goals,milestones,events:events!,projects};
+        const routines=remote?.data??(active===space.id?data:null);
+        if(routines)row.habit=routines.habits.find(h=>h.workspace_id===space.id&&isDue(h,day)&&
+          !routines.habit_logs.some(l=>l.workspace_id===space.id&&l.habit_id===h.id&&l.day===day&&l.done))?.title;
         row.counts=counts(source,space.id,day);
         if(brief){
           const here=(t:{workspace_id:string})=>t.workspace_id===space.id;
@@ -78,7 +86,7 @@ export async function snapshots(kv:KV,owned:Workspace[],active:string,data:Data,
           if(row.counts.events){
             const scoped=source.events.filter(inScope);
             for(const event of expandAll(scoped,...dayBounds(day,planningZone)).slice(0,3)){
-              const label=scoped.find(e=>e.id===event.eventId)?.title;
+              const label=remote?undefined:scoped.find(e=>e.id===event.eventId)?.title;
               if(label)row.highlights.push('Today · '+label);
             }
           }
@@ -100,7 +108,7 @@ export async function snapshots(kv:KV,owned:Workspace[],active:string,data:Data,
             row.counts.events=row.busy.length;
           }
         }
-        if(at && at<=now && at===refreshed.get(kv)?.get(space.id))row.age=Math.floor((now-at)/60000);
+        if(at && at<=now && (remote?map?.get(space.id)===remote:at===refreshed.get(kv)?.get(space.id)))row.age=Math.floor((now-at)/60000);
       }
     }catch{ /* fail closed on missing storage */ }
     rows.push(row);

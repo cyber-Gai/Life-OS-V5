@@ -1,3 +1,4 @@
+import {useAwareness} from './awareness';
 import {PushPilot} from './PushPilot';
 import {Thoughts} from './Thoughts';
 import {preferredSpace} from './lib/ownerTalk';
@@ -107,6 +108,7 @@ function Home({ session }: { session: Session }) {
   const [loaded, setLoaded] = useState('');
   const [data, setData] = useState<Data>(emptyData());
   const [allMuts, setMuts] = useState<Mutation[]>([]);
+  useAwareness(uid,kv,owned,ws,tab,outbox);
   const [online, setOnline] = useState(navigator.onLine);
   const [note, setNote] = useState('');
   const wsRef = useRef(''); wsRef.current = ws;
@@ -310,7 +312,7 @@ function Home({ session }: { session: Session }) {
       </section>}
 
       {import.meta.env.VITE_CALENDAR_ENABLED === 'true' && workspace?.kind==='personal' && owned.some(w=>w.id===ws) && tab === 'agenda' &&
-        <GoogleCalendar key={'calendar-'+ws} workspace={ws} />}
+        <GoogleCalendar local={loaded===ws&&online&&recent(kv,ws,Date.now())?data.events:undefined} key={'calendar-'+ws} workspace={ws} />}
       {tab==='finance'&&(!canSpend||workspace?.kind!=='personal')&&<section className="life">
         <h1>Money</h1><p>Available only in a personal workspace. Choose Personal in the workspace menu above.</p>
         {canSpend&&owned.filter(w=>w.kind==='personal').map(w=><button key={w.id} onClick={()=>chooseWorkspace(w.id)}>Switch to {w.name}</button>)}

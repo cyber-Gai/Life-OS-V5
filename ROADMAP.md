@@ -1,8 +1,8 @@
 # Life OS V5 · Companion roadmap
 
 1. **Continuity.** Talk → Memory → Keep my chat history on. Default off. Verify owner and workspace isolation, explicit per-browser opt-in, reload, conflict handling, opt-out, erase and no automatic model context. Keep selected memory separate.
-2. **Awareness.** Verify freshness and calendar coverage before suggesting priorities. Unknown time stays unknown.
-3. **Intelligence.** Check mixed spoken plans against fictional benchmarks. Require review for every change.
+2. **Awareness.** Verify freshness and calendar coverage before suggesting priorities. Unknown time stays unknown. Today and Talk check up to 12 opted-in owned workspaces. Secondary reads are session-only, skip pending edits and become stale after 15 minutes. Reopen to refresh. Google comparisons require an explicit Personal preview. A longer connection would need separate consent for offline Google access, an encrypted owner-bound refresh token with revocation and deletion, and explicit approval before any background reads.
+3. **Intelligence.** Check mixed spoken plans against fictional benchmarks. Require review for every change. Optional WebLLM study only. Check WebGPU, available memory, browser support and storage on HP Envy Intel Core 7 and iPhone XR before offering any download. V4 estimates for Qwen2.5 were ~950 MB for 0.5B and ~1.6 GB for 1.5B. Offer the smaller option only after compatibility testing and opt-in. Never silently fall back to cloud.
 4. **Proactivity.** Test deduplication, quiet hours, cancellation and explicit consent before recurring reminders or habit nudges.
 5. **Connected tools.** Require separate approval of each provider, scope, data flow and cost.
 
