@@ -48,5 +48,6 @@ export function conversationPlan(input:string,base:string,spaces:Workspace[]){
   parts.push('No Money entries drafted.');
  }
  if(reminders.length>1)parts.push('Please give one reminder at a time.');
- return {lines,summary:parts.join('\n')+'\nNothing saved or scheduled.',reminder:reminders.length===1?reminders[0]:undefined};
+ const conflict=clash?fmt(clash.day)+' · '+dated.filter(i=>i.day===clash.day).slice(0,2).map(i=>i.title).join(' and '):undefined;
+ return {conflict,lines,summary:parts.join('\n')+'\nNothing saved or scheduled.',reminder:reminders.length===1?reminders[0]:undefined};
 }

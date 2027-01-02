@@ -16,7 +16,7 @@ import {AiReview,type SelectedNote} from './AiReview';
 import {memoryRequest,type Request} from './lib/memoryTalk';
 import {listen,type Cue} from './lib/listen';
 import {stepRequest,steps,namedTask,type Source} from './lib/steps';
-type Answer=Reply & {alert?:Timed;mixed?:Mixed;failure?:string;withNote?:boolean;ai?:boolean;reminder?:Reminder;source?:Source;cue?:Cue;chat?:boolean};
+type Answer=Reply & {alert?:Timed;conflict?:string;mixed?:Mixed;failure?:string;withNote?:boolean;ai?:boolean;reminder?:Reminder;source?:Source;cue?:Cue;chat?:boolean};
 import {Recap} from './Recap';
 import {Across} from './Across';
 import {snapshots,recent,followUp,type AcrossProps} from './lib/across';
@@ -163,7 +163,9 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
   const weekly=weeklyRequest(input);
   const mixed=!review&&!convert&&!resetTurn&&isMixed(input);
   const planning=mixed&&wantsPlan(input);
-  const paid=!mixed&&!weekly&&!convert&&!resetTurn&&remote && !!input.trim() && !response?.draft && !quickGreeting && !privateText && !privateRequest && !follow && !localCommand && !intent && !why && !review;
+  const aboutPlan=!review&&response?.mixed&&response.conflict&&
+    /^(?:when(?: exactly| is that)?|what time|which (?:two|ones?|day|commitments)|what overlaps|which (?:one )?first|what about (?:work|the errand))[?.!]*$/i.test(input.trim());
+  const paid=!aboutPlan&&!mixed&&!weekly&&!convert&&!resetTurn&&remote && !!input.trim() && !response?.draft && !quickGreeting && !privateText && !privateRequest && !follow && !localCommand && !intent && !why && !review;
   function dismiss(){
     lastAction.current='Review canceled. Nothing queued.';
     show(undefined);pick([]);setResponse({text:lastAction.current});
@@ -307,6 +309,16 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
     recentTurn.current=mixed||weekly||convert||resetTurn||noteIntent||review||intent||localCommand||follow||why||/^(?:hi|hey|hello|thanks|thank you|ok|okay|yes|no|cancel|stop)[.!? ]*$/i.test(input.trim())?undefined:{text:input,day:localDay()};
     setQuestion(noteIntent&&!mixed?'Private memory request':input);
     requestNote(undefined);
+    if(aboutPlan&&response?.mixed){
+      const sameDay=response.mixed.base===localDay();
+      setResponse({...response,text:sameDay
+        ?response.conflict+'. That’s a possible overlap. What time does each start, and how long will the first take?'
+        :'The day changed. Please check the original dates before planning again.'});
+      recentTurn.current=undefined;
+      active.current=undefined;
+      setInput('');setSol(false);selectMemory(undefined);
+      return;
+    }
     setResponse(undefined);
     setPending(true);
     try {
@@ -325,7 +337,7 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
         const plan=planning?conversationPlan(input,base,owned.filter(w=>permitted.includes(w.id))):undefined;
         const one=plan?.reminder&&import.meta.env.VITE_PUSH_PUBLIC&&complete&&fresh?timed(plan.reminder,base,workspace.id,data):undefined;
         result={chat:true,text:(plan?.summary??'')+(plan?.reminder&&typeof one!=='object'?' Please give the reminder separately with a day, time and label.':''),
-          alert:typeof one==='object'?one:undefined,mixed:{lines:plan?.lines??clauses(input),base,planning}};
+          conflict:plan?.conflict,alert:typeof one==='object'?one:undefined,mixed:{lines:plan?.lines??clauses(input),base,planning}};
       }else if((weekly||convert)&&!review){
         const items=weekly?weekDraft(input,localDay()):previous&&previous.text===question?turnTasks(previous.text,previous.day):[];
         if(!items.length)result={chat:true,text:'I don’t have a fresh list in this chat. Send the plans together, then say “add those”.'};
@@ -642,7 +654,7 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
       {pending && !response && <small>Thinking…</small>}
     <div role="status" className="theirs latest">
       {response && <div>{response.draft?.entity === 'tasks' ? 'Review task' : <span style={{whiteSpace:'pre-line'}}>{response.text}</span>}
-        {response.alert&&response.alert.ws===workspace.id&&complete&&<PushPilot key={question+sentAt.current} uid={uid} kv={kv} ws={workspace.id} name={workspace.name} draft={response.alert}
+        {response.alert&&response.alert.ws===workspace.id&&complete&&<PushPilot key={response.mixed?'plan-reminder':question+sentAt.current} uid={uid} kv={kv} ws={workspace.id} name={workspace.name} draft={response.alert}
           finish={text=>setResponse(prev=>({...prev,alert:undefined,chat:true,text:(prev?.mixed?prev.text+' ':'')+text}))}/>}
         {response.mixed&&<MixedReview source={response.mixed} uid={uid} ws={workspace.id} ai={remote}
           spaces={owned.filter(w=>permitted.includes(w.id))}

@@ -119,6 +119,18 @@ with sync_playwright() as pw:
         expect(page.locator('.latest input[type=datetime-local]')).to_have_value('2027-01-03T17:00')
     assert len(calls)==1
     review.locator('summary').click()
+    if os.getenv('TEST_PUSH'):
+        page.get_by_label('Reminder label').fill('Pack folder')
+    prior=len(writes)
+    for message in ['When?', 'Which two?']:
+        field.fill(message)
+        click('Ask')
+        expect(page.locator('.latest')).to_contain_text('4 Jan')
+        expect(page.locator('.latest')).to_contain_text('Visit registration')
+        expect(page.locator('.latest')).to_contain_text('Work starts')
+        assert len(calls)==1 and len(writes)==prior
+    if os.getenv('TEST_PUSH'):
+        expect(page.get_by_label('Reminder label')).to_have_value('Pack folder')
     expect(review).not_to_contain_text('GHS')
     expect(review).not_to_contain_text('Approval only')
     review.get_by_label('Work starts Monday').check()
