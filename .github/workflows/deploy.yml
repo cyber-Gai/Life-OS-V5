@@ -33,6 +33,13 @@ jobs:
           VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
           GITHUB_SHA: ${{ github.sha }}
           BUILD_TIME: ${{ github.run_id }}
+      - name: Package optional WebLLM outside the precached shell
+        run: |
+          curl -fsSL https://registry.npmjs.org/@mlc-ai/web-llm/-/web-llm-0.2.89.tgz -o "$RUNNER_TEMP/webllm.tgz"
+          tar -xOf "$RUNNER_TEMP/webllm.tgz" package/lib/index.js > dist/qwen-0289.bin
+          tar -xOf "$RUNNER_TEMP/webllm.tgz" package/LICENSE > dist/webllm-license.txt
+          echo '2655840c7eb90cd8b310a3e3394a91fae30d20012fd8274e9291d688e88325b5  dist/qwen-0289.bin' | sha256sum -c -
+          echo '87935f332472db09253871326ef23d5d6a45f4fd2e6c96772f72052866dfab0d  dist/webllm-license.txt' | sha256sum -c -
       - uses: actions/upload-pages-artifact@v3
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
         with:

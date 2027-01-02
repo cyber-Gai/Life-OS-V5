@@ -1,3 +1,4 @@
+import {Qwen} from './Qwen';
 import {conversationPlan,wantsPlan} from './lib/conversationPlan';
 import {Research} from './Research';
 import {timed,type Timed} from './lib/timed';
@@ -606,6 +607,7 @@ export function Gai({ reviewTurn,uid,createReminder,createStep,owned,visit,today
       <details ref={tools} className="tools"><summary>Daily plan · Memory · History</summary>
     {memoryEnabled && complete &&
       <Memory request={request} name={workspace.name} close={()=>{requestNote(undefined);if(tools.current)tools.current.open=false}} local={local} choose={choose} workspace={workspace.id} remote={remote} selected={memory} select={selectMemory} pending={pending} />}
+    {complete&&<Qwen key={uid+workspace.id}/>}
     <Planner local={local} data={data} workspace={workspace.id} />
     {import.meta.env.VITE_SEARCH_ENABLED === "true" && <WebSearch workspace={workspace.id} />}
     {canSync && <section className="syncChat"><h3>Private chat · {workspace.name}</h3>

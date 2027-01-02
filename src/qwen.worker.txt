@@ -1,0 +1,35 @@
+const openCache=caches.open.bind(caches)
+caches.open=name=>{
+ if(!['webllm/config','webllm/wasm','webllm/model'].includes(name))throw Error()
+ return openCache('life-q05-'+name)
+}
+const id='Qwen2.5-0.5B-Instruct-q4f16_1-MLC'
+const record=prebuiltAppConfig.model_list.find(m=>m.model_id===id)
+const model=record.model+'/resolve/32ff081fe7e4dfe4ffb167b94c66fdf11e02b8ad/'
+const model_lib=record.model_lib.replace('/main/','/031aa891fe09882276f106a580f29161fc1968e2/')
+const add=Cache.prototype.add
+Cache.prototype.add=function(req){
+ if(!installing||!(req.url.startsWith(model)||req.url===model_lib))throw Error()
+ return add.call(this,new Request(req,{credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer'}))
+}
+if(!installing){
+ self.fetch=()=>Promise.reject(Error())
+ self.XMLHttpRequest=self.WebSocket=self.EventSource=undefined
+}
+let engine
+async function boot(){
+ try{
+ engine=await CreateMLCEngine(id,{appConfig:{cacheBackend:'cache',model_list:[{...record,model,model_lib}]},initProgressCallback:p=>postMessage({progress:p.progress}),logLevel:'ERROR'})
+ if(installing)return postMessage({installed:true})
+ onmessage=async({data})=>{
+  try{
+   const r=await engine.chat.completions.create({messages:data,temperature:0,max_tokens:120})
+   const text=r.choices[0].message.content
+   if(!text?.trim())throw Error()
+   postMessage({text})
+  }catch{postMessage({failed:true})}
+ }
+ postMessage({ready:true})
+ }catch{postMessage({failed:true})}
+}
+boot()
