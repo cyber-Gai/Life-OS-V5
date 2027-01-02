@@ -5,7 +5,13 @@ import { supabase } from './lib/supabase';
 type Result = {subject:string; from:string; selection:string};
 type Access = {handle:string; until:number};
 
-export function Mail({workspace}:{workspace:string}) {
+import { proposal } from './lib/inbox';
+import { isDay } from './lib/dates';
+import type { Data, Workspace } from './lib/types';
+
+type Tools = {owned:Workspace[], data:Data, queue:(ws:string,id:string,payload:Record<string,unknown>)=>Promise<unknown>};
+
+export function Mail({workspace,...tools}:Tools & {workspace:string}) {
   const [consent,approve]=useState(false);
   const [access,setAccess] = useState<Access>();
   const [results,setResults] = useState<Result[]>();
@@ -80,8 +86,8 @@ export function Mail({workspace}:{workspace:string}) {
   return <section style={{overflowWrap:'anywhere'}}>
     <h2>Gmail · Read only</h2>
     <p>Separate consent for the same Google address. Life OS requests read-only mailbox access.
-      Search shows up to five senders and subjects. Select a match for its snippet. Nothing goes to Gai.</p>
-    <p>Disconnect before leaving to revoke Google access. Leaving clears this view. Google consent can persist.</p>
+      Search shows up to five senders and subjects. Select a match for its snippet. No mail goes to AI.</p>
+    <p>Disconnect before leaving to revoke Google access. Leaving clears this view. Google consent can persist. Gmail and Calendar use separate clients in one Google project. Revoking either may disconnect both.</p>
     {access ? <>
       <p>Connected until {new Date(access.until).toLocaleTimeString()} <button disabled={busy}
         onClick={() => void run('disconnect')}>Disconnect Gmail</button></p>
@@ -96,11 +102,74 @@ export function Mail({workspace}:{workspace:string}) {
       {results?.map(item => <p key={item.selection}><bdi>{item.from}</bdi><br/>
         <bdi>{item.subject || '(No subject)'}</bdi>{' '}
         <button disabled={busy} onClick={() => void run('preview',item.selection)}>Preview</button></p>)}
-      {preview && <blockquote><bdi>{preview}</bdi></blockquote>}
+      {preview && <><blockquote><bdi>{preview}</bdi></blockquote>
+        <p>Snippet only. Check the full email in Gmail before acting.</p>
+        {preview!=='No preview available.' && <MailHelp {...tools} snippet={preview} until={access.until}/>}</>}
       <button disabled={busy} onClick={()=>{setQuery('');setResults(undefined);setPreview('')}}>Clear search and preview</button>
     </> : <><label><input type="checkbox" disabled={busy} checked={consent} onChange={e=>approve(e.target.checked)}/> Allow a Personal session for up to 15 minutes. Google grants read access to the whole mailbox. Only my searches and selected previews are shown.</label>
       <button disabled={busy||!consent} onClick={() => void run('begin')}>Connect Gmail</button></>}
     {busy && <span> Working…</span>}
     <p role="status">{notice}</p>
+  </section>;
+}
+
+// Match only standalone, literal deadline lines. Never copy free text into a record.
+export function suggestion(snippet:string) {
+  const match=/^(?:deadline|due(?: date)?|please reply by|please respond by):?\s*(\d{4}-\d{2}-\d{2})[.]?$/i.exec(snippet.trim());
+  const day=match && isDay(match[1]) ? match[1] : '';
+  const question=snippet.includes('?');
+  return {day,title:question?'Review an email question':'Follow up on an email',
+    reply:question?'Thanks for asking. Could you confirm when you need an answer?':
+      day?'Thanks for the update. Could you confirm the deadline is '+day+'?':
+      'Thanks for your message. Could you clarify the next step and timing?'};
+}
+
+function MailHelp({snippet,until,owned,data,queue}:Tools & {snippet:string,until:number}) {
+  const [mode,set]=useState<'task'|'reply'>();
+  const [title,name]=useState('');
+  const [day,date]=useState('');
+  const [ws,choose]=useState('');
+  const [reply,edit]=useState('');
+  const [status,say]=useState('');
+  const lock=useRef(false);
+  const target=owned.find(w=>w.id===ws);
+  function start(kind:'task'|'reply') {
+    const draft=suggestion(snippet);
+    set(kind);say('');name(draft.title);date(draft.day);choose('');edit(draft.reply);
+  }
+  async function save(){
+    if(lock.current||!target||Date.now()>=until)return;
+    const id=crypto.randomUUID();
+    const action=proposal({id,title,day,kind:'Task',chosen:true,time:'',minutes:'',amount:'',days:'',link:''},data,ws);
+    if(!action||action.entity!=='tasks')return say('Check the title and date.');
+    lock.current=true;
+    set(undefined);say('Queuing…');
+    try {await queue(ws,id,action.payload);say('Queued in '+target.name+'. Check Tasks for sync.');}
+    catch {say('Queue unconfirmed. Check Tasks and sync before trying again.');}
+  }
+  return <section aria-label="Local email help" style={{display:'grid',gap:8,gridTemplateColumns:'minmax(0,1fr)'}}>
+    {!mode && !lock.current && <><button onClick={()=>start('task')}>Suggest a task</button>
+      <button onClick={()=>start('reply')}>Draft a reply locally</button></>}
+    {mode==='task' && <>
+      <small>Only your edited title and optional date will sync. Verify any date suggestion.</small>
+      <input aria-label="Task title" autoComplete="off" maxLength={160} spellCheck={false} value={title} onChange={e=>name(e.target.value)}/>
+      <label htmlFor="mail-day">Due date · optional{!day?' · no date selected':''}</label>
+      <input id="mail-day" type="date" value={day} onChange={e=>date(e.target.value)}/>
+      <select aria-label="Task workspace" value={ws} onChange={e=>choose(e.target.value)}>
+        <option value="">Choose workspace</option>
+        {owned.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}
+      </select>
+      <button disabled={!target||!title.trim()} onClick={()=>void save()}>Confirm task{target?' in '+target.name:''}</button>
+    </>}
+    {mode==='reply' && <>
+      <small>Editable template only. Nothing is sent or saved in Gmail.</small>
+      <textarea aria-label="Local reply" rows={4} spellCheck={false} value={reply} onChange={e=>{edit(e.target.value);say('')}}/>
+      <button disabled={!reply.trim()} onClick={async()=>{
+        try {await navigator.clipboard.writeText(reply);say('Copied. Paste in Gmail to review.');}
+        catch {say('Select and copy the reply manually.');}
+      }}>Copy reply</button>
+    </>}
+    {mode && <button onClick={()=>{set(undefined);say('');edit('');name('')}}>Cancel</button>}
+    <span role="status">{status}</span>
   </section>;
 }

@@ -383,7 +383,10 @@ function Home({ session }: { session: Session }) {
           passDraft(undefined);
           setBatches(all=>({...all,[ws]:{...all[ws],items:(all[ws]?.items??[]).filter(i=>i.id!==id)}}));
         }} />}
-      {tab === 'mail' && import.meta.env.VITE_MAIL_ENABLED==='true' && workspace?.kind==='personal' && owned.some(w=>w.id===ws) && <Mail key={ws} workspace={ws} />}
+      {tab === 'mail' && import.meta.env.VITE_MAIL_ENABLED==='true' && workspace?.kind==='personal' && owned.some(w=>w.id===ws) && <Mail key={uid+ws} workspace={ws} owned={owned} data={data} queue={(workspaceId,entityId,payload)=>{
+        if(!current.current||wsRef.current!==ws||!owned.some(w=>w.id===ws)||!owned.some(w=>w.id===workspaceId)) throw Error();
+        return engine.submit({workspaceId,entityId,entity:'tasks',kind:'create',payload,baseVersion:null});
+      }} />}
       {tab === 'gai' && workspace && loaded===ws && <Gai reviewTurn={items=>{
         if(batch.busy||!owned.some(w=>w.id===ws)||wsRef.current!==ws)return false;
         const fresh=items.filter(i=>!batch.items.some(b=>b.kind===i.kind&&b.title===i.title&&b.day===i.day));
